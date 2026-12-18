@@ -5788,7 +5788,10 @@ void UiGameScreen::showBuilding(int id) {
   if (!o)
     return;
   if(this->shows)this->shows->refresh();
-  bool commerce = o->price >= 0;
+  // ZTBuildingType::cCommerce (0x4c1058): saved zoos also store a numeric
+  // use cost for free facilities. Show the same pricing rules guests use.
+  const bool commerce = o->price >= 0 && ((this->shows && this->shows->isStand(id)) ||
+                                         (this->guests && this->guests->commerceOf(PlacedObjects::fileOf(*o))));
   UiLayout *z = nullptr;
   for (Entry &e : this->entries)
     if (e.panel && e.id == (commerce ? 21 : 20))

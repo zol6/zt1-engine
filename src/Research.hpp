@@ -83,6 +83,8 @@ struct ResearchBranch {
   std::vector<ResearchCategory> categories;
   std::vector<ResearchFunding> funding;
   int fundingLevel = 0;
+  int fundingLimit() const;
+  int activeFunding() const;
   std::vector<bool> enabled; // the categories' checkboxes (all on)
   int currentCategory = -1, currentProgram = -1;
 };

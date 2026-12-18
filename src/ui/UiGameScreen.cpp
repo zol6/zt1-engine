@@ -62,6 +62,7 @@ static std::string extrasLabel(const std::string &name) {
   static const std::map<std::string, std::string> labels = {
       {"allunlocked", "All unlocked"},   {"fencemodes", "Fence modes"},
       {"parallelkeepers", "Parallel zookeepers"},
+      {"extrafunding", "Extra funding levels"},
       {"staffpaths", "Staff on paths"},  {"smoothroutes", "Smooth walking"},
       {"maptooltips", "Map hints"},      {"elevatedpaths", "Raised paths"},
       {"pathmodes", "Path modes"},       {"hotkeys", "Extra hotkeys"},   {"wheelzoom", "Wheel zoom"},
@@ -1592,7 +1593,7 @@ void UiGameScreen::setupResearch() {
     if (!b || b->funding.empty())
       return;
     b->fundingLevel =
-        std::clamp(b->fundingLevel + step, 0, (int)b->funding.size() - 1);
+        std::clamp(b->activeFunding() + step, 0, b->fundingLimit());
     this->chargeFunding();
   };
   if (UiButton *less = dynamic_cast<UiButton *>(r.panel->getElementById(4003))) {
@@ -1684,7 +1685,7 @@ void UiGameScreen::refreshResearch() {
   }
 
   if (!b->funding.empty()) {
-    const ResearchFunding &f = b->funding[b->fundingLevel];
+    const ResearchFunding &f = b->funding[b->activeFunding()];
     // ("%s normal" with the cost a day, zoo.exe 0x470d0f: the level's cost a
     // month - its file's cost, which researchTick 0x41f1ba pays over 43200
     // minutes - times 1/30 (0x635040), cut toward zero, through moneyToText
@@ -1695,9 +1696,9 @@ void UiGameScreen::refreshResearch() {
       name.replace(at, 2, formatCost(static_cast<int>(static_cast<float>(f.cost) * Original::fundingShownPerDay)));
     text(4006, name);
     if (UiElement *less = element(4003))
-      less->setDisabled(b->fundingLevel <= 0);
+      less->setDisabled(b->activeFunding() <= 0);
     if (UiElement *more = element(4004))
-      more->setDisabled(b->fundingLevel + 1 >= (int)b->funding.size());
+      more->setDisabled(b->activeFunding() >= b->fundingLimit());
   }
 
   // The program being researched and its category

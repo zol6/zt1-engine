@@ -1,4 +1,17 @@
 #include "Research.hpp"
+#include "Features.hpp"
+
+// addition: keep saved indices stable even when the option is disabled.
+int ResearchBranch::fundingLimit() const {
+  int last = static_cast<int>(funding.size()) - 1;
+  if (!Features::extraFunding && last >= 2 && funding.back().key == "zt1-premium")
+    last -= 2;
+  return std::max(0, last);
+}
+
+int ResearchBranch::activeFunding() const {
+  return std::clamp(fundingLevel, 0, fundingLimit());
+}
 
 #include <algorithm>
 #include <cstdlib>
@@ -99,6 +112,14 @@ void Research::build(ResourceManager *rm, const std::vector<std::string> &entrie
       f.work = static_cast<float>(std::atof(b->get(key, "work", "0").c_str()));
       branch.funding.push_back(f);
     }
+    // addition: extend the original scale only, leaving custom scales intact.
+    if (branch.funding.size() == 4 && branch.funding.back().key == "max") {
+      const auto base = branch.funding.back();
+      if (base.cost > 0 && base.work > 0) {
+        branch.funding.push_back({"zt1-advanced", "%s Advanced", base.cost * 2, base.work * 2});
+        branch.funding.push_back({"zt1-premium", "%s Premium", base.cost * 4, base.work * 4});
+      }
+    }
     for (const std::string &categoryFile : b->getList("branch", "category")) {
       IniReader *c = rm->getIniReader(categoryFile);
       if (!c)
@@ -186,7 +207,7 @@ Research::Tick Research::advance(float seconds, const std::function<bool(int bra
       ResearchBranch &b = this->list[i];
       if (b.funding.empty())
         continue;
-      const ResearchFunding &f = b.funding[std::clamp(b.fundingLevel, 0, static_cast<int>(b.funding.size()) - 1)];
+      const ResearchFunding &f = b.funding[b.activeFunding()];
       // (nothing being researched: nothing paid - zoo.exe 0x41f1ba skips the
       // branch with no program)
       ResearchProgram *p = this->current(b);

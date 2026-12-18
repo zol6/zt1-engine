@@ -250,7 +250,15 @@ int runFinanceChecks(World &world, UiGameScreen &hud, ZooSim &sim, ResourceManag
     }
     check("a research program to work on", br && p);
     if (br && p) {
-      br->fundingLevel = static_cast<int>(br->funding.size()) - 1;
+      br->fundingLevel = br->fundingLimit();
+      if (br->fundingLimit() == 5 && br->funding.back().key == "zt1-premium") {
+        for (int index : {4, 5}) {
+          const auto &level = br->funding[index];
+          const int factor = index == 4 ? 2 : 4;
+          check(level.key + " scales both cost and work", level.cost == factor * br->funding[3].cost &&
+                level.work == factor * br->funding[3].work);
+        }
+      }
       const ResearchFunding &f = br->funding[br->fundingLevel];
       std::vector<double> asked;
       const float before = p->progress;

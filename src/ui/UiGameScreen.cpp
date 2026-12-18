@@ -5887,9 +5887,13 @@ void UiGameScreen::showBuilding(int id) {
       else if(value>b->price)b->price=std::min({value,Original::economy().buildingUseCostMax,hi});
     };
   }
-  if (UiButton *sell = dynamic_cast<UiButton *>(z->getElementById(commerce ? 4516 : 4616)))
+  if (UiButton *sell = dynamic_cast<UiButton *>(z->getElementById(commerce ? 4516 : 4616))) {
+    sell->setDisabled(this->objects->protectedGate(*o));
     sell->onClick = [this, commerce] {
       int id = this->shownBuilding;
+      const auto *selected = this->objects ? this->objects->byId(id) : nullptr;
+      if (!selected || this->objects->protectedGate(*selected))
+        return;
       auto sell = [this, commerce, id] {
         if (this->sellBuilding)
           this->sellBuilding(id);
@@ -5915,6 +5919,7 @@ void UiGameScreen::showBuilding(int id) {
         sell();
       }
     };
+  }
   this->refreshBuilding();
 }
 

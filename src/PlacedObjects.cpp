@@ -391,6 +391,8 @@ void PlacedObjects::tick(float seconds) {
 void PlacedObjects::remove(int index) {
   if (index < 0 || index >= static_cast<int>(this->list.size()))
     return;
+  if (protectedGate(this->list[index]))
+    return;
   this->list.erase(this->list.begin() + index);
   this->highlight = -1;
 }
@@ -401,11 +403,11 @@ int PlacedObjects::pick(float px, float py, const WorldRenderer &view, const Wor
   for (size_t i = 0; i < this->list.size(); i++) {
     const Object &o = this->list[i];
     // ours: scenario buildings and scenery can be picked like new purchases.
-    // Keep the original ownership flag and exclude the zoo entrance pieces.
+    // Entrance pieces are selectable too. Removal is checked separately.
     if (o.fence || !o.art || this->hiddenNow(o))
       continue;
     if (!o.bought && o.className != "objects" && o.className != "rubble" &&
-        (o.className != "building" || !isEntrance || isEntrance(o.typeName)))
+        o.className != "building")
       continue;
     float z = o.z;
     if (const MapTile *t = map.getTile(static_cast<int>(std::floor(o.x)), static_cast<int>(std::floor(o.y)))) {

@@ -176,6 +176,11 @@ public:
   // Whether a type is one of the entrance's pieces (Fences::isZooGate): placed,
   // it's a "building", as the map files have them
   std::function<bool(const std::string &type)> isEntrance;
+  // ours: the map editor can change the entrance, players can only inspect it.
+  std::function<bool()> editingMap;
+  bool protectedGate(const Object &o) const {
+    return isEntrance && isEntrance(o.typeName) && !(editingMap && editingMap());
+  }
   // A tank's objects, back to front: those under the water (surface false)
   // or those on it (true, at the water's level)
   void drawInTank(SDL_Renderer *renderer, const WorldRenderer &view, const WorldMap &map, int tank, bool surface,

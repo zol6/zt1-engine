@@ -640,6 +640,7 @@ bool World::loadFreeform(const std::string &path) {
     return ground;
   };
   animals.tankAt = placedObjects.tankAt;
+  placedObjects.editingMap = [this] { return this->fences.isEditing(); };
   placedObjects.isEntrance = [this](const std::string &t) { return this->fences.isZooGate(t); };
   items.tankAt = placedObjects.tankAt;
   animals.tankDepth = [this](int tank) {
@@ -3276,6 +3277,8 @@ int World::rubbleObjects(const std::vector<int> &ids) {
     if (at < 0)
       continue;
     PlacedObjects::Object o = this->placedObjects.objects()[at];
+    if (this->placedObjects.protectedGate(o))
+      continue;
     std::string file = PlacedObjects::fileOf(o);
     auto [fx, fy] = this->footprintOf(file);
     fx = std::max(1, fx);
@@ -3457,7 +3460,7 @@ int World::removeRubbleGroup(const PlacedObjects::Object &gone) {
     if (id == gone.id)
       continue;
     const int at = this->placedObjects.indexOf(id);
-    if (at < 0)
+    if (at < 0 || this->placedObjects.protectedGate(this->placedObjects.objects()[at]))
       continue;
     UndoStep u{UndoStep::Kind::RemovedObject};
     u.object = this->placedObjects.objects()[at];
@@ -4176,6 +4179,8 @@ void World::mouseMove(int x, int y) {
       if (o >= 0) {
         const PlacedObjects::Object &obj = this->placedObjects.objects()[o];
         const CatalogItem *it = item(PlacedObjects::fileOf(obj));
+        if (this->placedObjects.protectedGate(obj))
+          return;
         this->placedObjects.highlight = o;
         this->hoverPrice = static_cast<int>(std::lround(this->sellValue(obj)));
         this->bulldozeTip = it ? it->name : obj.name;
@@ -4681,8 +4686,8 @@ void World::gatherBulldozeRect() {
     if (tx < x0 || tx > x1 || ty < y0 || ty > y1 || !this->fences.insideZoo(tx, ty))
       continue;
     const CatalogItem *it = item(PlacedObjects::fileOf(objects[i]));
-    if (it && it->members.count("structures"))
-      continue; // (a building: left as it is, as the original)
+    if (this->placedObjects.protectedGate(objects[i]) || (it && it->members.count("structures")))
+      continue; // Leave buildings and all entrance pieces in place.
     this->dragObjects.push_back(static_cast<int>(i));
     // (rubble: one piece of a group sold, the rest go with it, 0x48e50d)
     bool counted = false;
@@ -4746,6 +4751,8 @@ World::ToolResult World::bulldozeRectRelease() {
     if (o < 0)
       continue;
     const PlacedObjects::Object gone = this->placedObjects.objects()[o];
+    if (this->placedObjects.protectedGate(gone))
+      continue;
     const std::string file = PlacedObjects::fileOf(gone);
     const float refund = this->sellValue(gone);
     UndoStep u{UndoStep::Kind::RemovedObject};
@@ -4840,6 +4847,9 @@ World::ToolResult World::bulldozeClick(int x, int y) {
         return r;
       }
     }
+    // Do not click through a protected entrance to the path below it.
+    if (this->bulldozeDeck.first < 0 && this->highlight.x < 0 && this->bulldozePath.first < 0)
+      return r;
     // A walkway deck under it: taken down, 80% of its price back
     {
       int dtx, dty;
@@ -5274,8 +5284,9 @@ World::ToolResult World::mouseDown(int x, int y) {
         int o = this->placedObjects.pick(lx, ly, worldRenderer, worldMap);
         if (o >= 0) {
           const auto &obj = this->placedObjects.objects()[o];
-          if (!obj.label.empty() && (obj.bought || obj.className != "building" ||
-                                     obj.subClass == "building" || obj.structure))
+          if (this->placedObjects.protectedGate(obj) ||
+              (!obj.label.empty() && (obj.bought || obj.className != "building" ||
+                                      obj.subClass == "building" || obj.structure)))
             r.building = obj.id;
         }
       }
@@ -5604,6 +5615,8 @@ World::UndoMoney World::undo() {
 // slot 0x78, 0x50023a -> buildingPutGuestsOut 0x5ae745; a rubble piece takes
 // the rest of its group, 0x48e50d; its money back its sell value, slot 0x120)
 float World::bulldozeObject(int o) {
+  if (this->placedObjects.protectedGate(this->placedObjects.objects()[o]))
+    return 0;
   std::string file = PlacedObjects::fileOf(this->placedObjects.objects()[o]);
   const PlacedObjects::Object gone = this->placedObjects.objects()[o];
   const float refund = this->sellValue(gone);

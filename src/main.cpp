@@ -865,7 +865,7 @@ static void createHud(ResourceManager *rm, World *world, int startingCash) {
   g_hud->setObjects(&world->objectsMutable(), [world, rm](int id) {
     PlacedObjects &po = world->objectsMutable();
     int i = po.indexOf(id);
-    if (i < 0)
+    if (i < 0 || po.protectedGate(po.objects()[i]))
       return;
     std::string file = PlacedObjects::fileOf(po.objects()[i]);
     for (const CatalogItem &item : ItemCatalog::get().all())
@@ -5172,21 +5172,39 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
         continue;
       world->setView({0, 0, 1024, 768}, 1.0f);
       const auto &objects = world->getObjects();
-      std::vector<int> ids;
-      for (const auto &o : objects.objects()) {
+      std::vector<int> ids, gateIds;
+      for (const auto o : objects.objects()) {
         if (o.bought || o.className != "building")
           continue;
         if (world->getFences().isZooGate(o.typeName)) {
           world->centreOn(o.x, o.y);
           int x, y;
-          world->pointToWindow(o.x, o.y, o.z, x, y);
-          world->setBulldozer(true);
-          for (int dy = 0; dy <= 80; dy += 8) {
-            world->mouseMove(x, y - dy);
-            if (objects.highlight == objects.indexOf(o.id))
-              ++failures;
-          }
-          world->setBulldozer(false);
+          const auto *tile = world->getMap().getTile(int(o.x), int(o.y));
+          world->pointToWindow(o.x, o.y, tile ? float(tile->height) : o.z, x, y);
+          bool selected = false, locked = false;
+          for (int dy = 0; dy <= 160 && !selected; dy += 4)
+            for (int dx = -48; dx <= 48 && !selected; dx += 4) {
+              const int px = x + dx, py = y - dy;
+              auto hit = world->mouseDown(px, py);
+              world->mouseUp(px, py);
+              if (hit.building != o.id)
+                continue;
+              g_hud->showBuilding(hit.building);
+              auto *sell = g_hud->getElementById(4616);
+              selected = g_hud->shownBuildingId() == o.id && g_hud->isPanelOpen(20);
+              locked = sell && sell->isDisabled();
+              g_hud->setPanelOpen(20, false);
+              world->setBulldozer(true);
+              world->mouseDown(px, py);
+              auto result = world->mouseUp(px, py);
+              world->setBulldozer(false);
+              if (objects.indexOf(o.id) < 0 || result.refund != 0 || !result.askSell.empty())
+                return 1;
+            }
+          report << (selected && locked ? "PASS " : "FAIL ") << info->scenarioPath << " " << o.typeName
+                 << " selected=" << selected << " locked=" << locked << std::endl;
+          failures += !(selected && locked);
+          gateIds.push_back(o.id);
           ++gates;
           continue;
         }
@@ -5233,6 +5251,28 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
         sales += ok;
         report << (ok ? "PASS " : "FAIL ") << o.typeName << " picked=" << picked << std::endl;
         failures += !ok;
+      }
+      for (int id : gateIds) {
+        const int idx = objects.indexOf(id);
+        if (idx < 0)
+          return 1;
+        const auto gate = objects.objects()[idx];
+        world->centreOn(gate.x, gate.y);
+        int ax, ay, bx, by;
+        const auto *tile = world->getMap().getTile(int(gate.x), int(gate.y));
+        const float h = tile ? float(tile->height) : gate.z;
+        world->pointToWindow(gate.x - 2, gate.y - 2, h, ax, ay);
+        world->pointToWindow(gate.x + 2, gate.y + 2, h, bx, by);
+        world->setBulldozer(true);
+        world->mouseDown(ax, ay);
+        world->mouseMove(bx, by);
+        const bool dragged = world->bulldozeDragging();
+        world->mouseUp(bx, by);
+        world->setBulldozer(false);
+        if (!dragged || objects.indexOf(id) < 0) {
+          report << "FAIL drag " << gate.typeName << std::endl;
+          ++failures;
+        }
       }
     }
     report << "gates=" << gates << " failures=" << failures << std::endl;

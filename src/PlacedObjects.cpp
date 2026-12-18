@@ -222,8 +222,12 @@ void PlacedObjects::loadLayers(Object &o) {
                       : nullptr;
       delete ai;
     }
-  if (const CatalogItem *item = ItemCatalog::get().find(fileOf(o)))
+  if (const CatalogItem *item = ItemCatalog::get().find(fileOf(o))) {
     o.structure = item->members.count("structures") > 0;
+    // ours: scenario buildings can have no saved name. The information panel needs one.
+    if (!o.bought && o.className == "building" && (o.structure || o.subClass == "building") && o.label.empty())
+      o.label = item->name;
+  }
   if (o.trashCan) o.half = this->paintedArtOf(o, "half");
   if (o.subClass != "building")
     return;
@@ -396,8 +400,12 @@ int PlacedObjects::pick(float px, float py, const WorldRenderer &view, const Wor
   float best = -1e30f;
   for (size_t i = 0; i < this->list.size(); i++) {
     const Object &o = this->list[i];
-    // Scenery, and buildings bought (not the map's own, like the entrance)
-    if (o.fence || (o.className != "objects" && o.className != "rubble" && !o.bought) || !o.art || this->hiddenNow(o))
+    // ours: scenario buildings and scenery can be picked like new purchases.
+    // Keep the original ownership flag and exclude the zoo entrance pieces.
+    if (o.fence || !o.art || this->hiddenNow(o))
+      continue;
+    if (!o.bought && o.className != "objects" && o.className != "rubble" &&
+        (o.className != "building" || !isEntrance || isEntrance(o.typeName)))
       continue;
     float z = o.z;
     if (const MapTile *t = map.getTile(static_cast<int>(std::floor(o.x)), static_cast<int>(std::floor(o.y)))) {

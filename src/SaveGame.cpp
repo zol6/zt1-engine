@@ -2025,7 +2025,8 @@ bool SaveGame::getWorld(void *in, World &world, uint32_t version) {
       for (size_t c = 0; c < picks.size(); c++)
         po.setColour(x, static_cast<int>(c), picks[c]);
     }
-    if (x.art && x.bought)
+    // ours: restore the structure flag and picking layers for scenario buildings too.
+    if (x.art && (x.bought || x.className == "building"))
       po.loadLayers(x);
     if (!x.art) missingContent(i, PlacedObjects::fileOf(x));
     if (x.art) po.list.push_back(x);

@@ -5268,11 +5268,16 @@ World::ToolResult World::mouseDown(int x, int y) {
         r.animal = this->animals.pick(lx, ly, worldRenderer, worldMap);
       if (r.staff < 0 && r.animal < 0)
         r.guest = this->guests.pick(lx, ly, worldRenderer, worldMap);
-      // A building bought: its Building Information
+      // ours: saved scenery (benches, trees) can have names too. Only show
+      // Building Information for the same kinds as newly placed buildings.
       if (r.staff < 0 && r.animal < 0 && r.guest < 0) {
         int o = this->placedObjects.pick(lx, ly, worldRenderer, worldMap);
-        if (o >= 0 && !this->placedObjects.objects()[o].label.empty())
-          r.building = this->placedObjects.objects()[o].id;
+        if (o >= 0) {
+          const auto &obj = this->placedObjects.objects()[o];
+          if (!obj.label.empty() && (obj.bought || obj.className != "building" ||
+                                     obj.subClass == "building" || obj.structure))
+            r.building = obj.id;
+        }
       }
       c.zoom = saved;
       ZT_STEP("", "No tool: what's under the cursor", {"staff", r.staff}, {"animal", r.animal}, {"guest", r.guest},

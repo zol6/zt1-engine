@@ -5161,6 +5161,83 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  // ours: exercise scenario picking and single-click sales on disposable maps.
+  if (std::getenv("ZT_SCENARIO_BUILDING_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream report(outDir + "/buildings.txt");
+    std::set<std::string> tested;
+    int failures = 0, gates = 0, sales = 0;
+    for (int i = 0; const ScenarioInfo *info = sm->getScenario(i); ++i) {
+      if (!startScenario(rm, *info))
+        continue;
+      world->setView({0, 0, 1024, 768}, 1.0f);
+      const auto &objects = world->getObjects();
+      std::vector<int> ids;
+      for (const auto &o : objects.objects()) {
+        if (o.bought || o.className != "building")
+          continue;
+        if (world->getFences().isZooGate(o.typeName)) {
+          world->centreOn(o.x, o.y);
+          int x, y;
+          world->pointToWindow(o.x, o.y, o.z, x, y);
+          world->setBulldozer(true);
+          for (int dy = 0; dy <= 80; dy += 8) {
+            world->mouseMove(x, y - dy);
+            if (objects.highlight == objects.indexOf(o.id))
+              ++failures;
+          }
+          world->setBulldozer(false);
+          ++gates;
+          continue;
+        }
+        if (tested.insert(o.typeName).second) {
+          report << info->scenarioPath << " " << o.typeName << " " << o.subClass << " structure="
+                 << o.structure << " name=" << o.label << std::endl;
+          if (o.structure || o.subClass == "building")
+            ids.push_back(o.id);
+        }
+      }
+      for (int id : ids) {
+        const int index = objects.indexOf(id);
+        if (index < 0) {
+          ++failures;
+          continue;
+        }
+        const auto o = objects.objects()[index];
+        world->centreOn(o.x, o.y);
+        int x, y;
+        const auto *tile = world->getMap().getTile(int(o.x), int(o.y));
+        world->pointToWindow(o.x, o.y, tile ? float(tile->height) : o.z, x, y);
+        bool picked = false;
+        for (int dy = 0; dy <= 120 && !picked; dy += 4)
+          for (int dx = -12; dx <= 12 && !picked; dx += 4) {
+            int px = x + dx, py = y - dy;
+            world->setBulldozer(true);
+            world->mouseMove(px, py);
+            bool hit = objects.highlight == objects.indexOf(id);
+            world->setBulldozer(false);
+            if (!hit)
+              continue;
+            picked = world->mouseDown(px, py).building == id;
+            world->mouseUp(px, py);
+            if (!picked)
+              continue;
+            world->setBulldozer(true);
+            world->mouseDown(px, py);
+            auto sale = world->mouseUp(px, py);
+            if (!sale.askSell.empty())
+              world->confirmSell();
+            world->setBulldozer(false);
+          }
+        bool ok = picked && objects.indexOf(id) < 0;
+        sales += ok;
+        report << (ok ? "PASS " : "FAIL ") << o.typeName << " picked=" << picked << std::endl;
+        failures += !ok;
+      }
+    }
+    report << "gates=" << gates << " failures=" << failures << std::endl;
+    return failures || !sales || !gates ? 1 : 0;
+  }
   // ZT_SCENARIO_CHECKS=1: every scenario started as from the menu, its
   // goals checked 40 times (a minute of game time) with each popup they
   // show read and closed - <out>/scenario-checks.txt

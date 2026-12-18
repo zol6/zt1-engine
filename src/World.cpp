@@ -4054,6 +4054,13 @@ double World::wallDragPrice() const {
 // keeps it as an int)
 int World::wallDragCost() const { return static_cast<int>(std::abs(this->wallDragPrice())); }
 
+// ours: use the same zoo boundary and gate footprint as path placement.
+// The public approach cannot be rebuilt by the player. Keep the map editor unrestricted.
+static bool canBulldozePath(const Fences &fences, const WorldMap &map, int x, int y) {
+  return map.isPath(x, y) &&
+         (fences.isEditing() || fences.tileFit(x, y, map, true) == Fences::Fit::Ok);
+}
+
 void World::mouseMove(int x, int y) {
   this->lastMouseX = x;
   this->lastMouseY = y;
@@ -4208,7 +4215,7 @@ void World::mouseMove(int x, int y) {
     float wx, wy;
     if (this->pick(x, y, wx, wy)) {
       int tx = static_cast<int>(std::floor(wx)), ty = static_cast<int>(std::floor(wy));
-      if (this->worldMap.isPath(tx, ty)) {
+      if (canBulldozePath(this->fences, this->worldMap, tx, ty)) {
         this->bulldozePath = {tx, ty};
         const CatalogItem *it =
             item("paths/" + this->worldMap.getPathTypes()[this->worldMap.getPathType(tx, ty)] + ".ai");
@@ -4655,7 +4662,7 @@ void World::gatherBulldozeRect() {
     for (int tx = x0; tx <= x1; tx++) {
       if (!this->worldMap.getTile(tx, ty) || !this->fences.insideZoo(tx, ty))
         continue;
-      if (this->worldMap.isPath(tx, ty)) {
+      if (canBulldozePath(this->fences, this->worldMap, tx, ty)) {
         this->dragPaths.push_back({tx, ty});
         if (const CatalogItem *it =
                 item("paths/" + this->worldMap.getPathTypes()[this->worldMap.getPathType(tx, ty)] + ".ai"))
@@ -4718,7 +4725,7 @@ World::ToolResult World::bulldozeRectRelease() {
     return nullptr;
   };
   for (const auto &[tx, ty] : this->dragPaths) {
-    if (!this->worldMap.isPath(tx, ty))
+    if (!canBulldozePath(this->fences, this->worldMap, tx, ty))
       continue;
     int price = 0;
     if (const CatalogItem *it = item("paths/" + this->worldMap.getPathTypes()[this->worldMap.getPathType(tx, ty)] + ".ai"))
@@ -4869,7 +4876,7 @@ World::ToolResult World::bulldozeClick(int x, int y) {
       // A path tile under it: lifted, 80% back
       if (onMap) {
         int tx = static_cast<int>(std::floor(wx)), ty = static_cast<int>(std::floor(wy));
-        if (this->worldMap.isPath(tx, ty)) {
+        if (canBulldozePath(this->fences, this->worldMap, tx, ty)) {
           // 80% of that path type's price (paths/<type>.ai)
           std::string file = "paths/" + this->worldMap.getPathTypes()[this->worldMap.getPathType(tx, ty)] + ".ai";
           int price = 0;

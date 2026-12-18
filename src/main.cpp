@@ -5161,6 +5161,90 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  // ours: click and drag over the public approach, then remove a normal zoo path.
+  if (std::getenv("ZT_GATE_PATH_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream report(outDir + "/paths.txt");
+    int outside = 0, inside = 0, failures = 0;
+    for (int i = 0; const ScenarioInfo *info = sm->getScenario(i); ++i) {
+      if (!startScenario(rm, *info))
+        continue;
+      auto &map = world->getMap();
+      auto &f = world->getFences();
+      world->setView({0, 0, 1024, 768}, 1.0f);
+      world->objectsMutable().hideFoliage = true; // keep trees off the approach during picking
+      const int gx = world->mapReader().getEntranceX(), gy = world->mapReader().getEntranceY();
+      bool inner = false, outer = false;
+      for (int r = 1; r <= 8 && !(inner && outer); ++r)
+        for (int y = gy - r; y <= gy + r; ++y)
+          for (int x = gx - r; x <= gx + r; ++x) {
+            if (std::max(std::abs(x-gx), std::abs(y-gy)) != r || !map.getTile(x,y) || !map.isPath(x,y))
+              continue;
+            bool publicPath = !f.insideZoo(x,y);
+            if (publicPath ? outer : (inner || !world->canLayPath(x,y)))
+              continue;
+            world->centreOn(x + 0.5f, y + 0.5f);
+            int px, py;
+            world->setBulldozer(true);
+            // A tree or a fence can cover the tile. Check the hit in editor mode
+            // before trying the same pixel in play mode, rotating if necessary.
+            bool visible = false;
+            for (int turn = 0; turn < 4 && !visible; ++turn) {
+              if (turn)
+                world->rotateView(1);
+              world->pointToWindow(x + 0.5f, y + 0.5f, float(map.getTile(x,y)->height), px, py);
+              f.setEditing(true);
+              const int cx = px, cy = py;
+              for (int dy : {0, -4, 4, -8, 8}) {
+                for (int dx : {0, -8, 8, -16, 16, -24, 24}) {
+                  px = cx + dx;
+                  py = cy + dy;
+                  world->mouseMove(px, py);
+                  visible = world->bulldozePathTile() == std::make_pair(x,y);
+                  if (visible)
+                    break;
+                }
+                if (visible)
+                  break;
+              }
+              f.setEditing(false);
+            }
+            if (!visible) {
+              world->setBulldozer(false);
+              continue;
+            }
+            world->mouseMove(px, py);
+            const bool lit = world->bulldozePathTile() == std::make_pair(x,y);
+            if (!publicPath && !lit) {
+              world->setBulldozer(false);
+              continue;
+            }
+            const auto before = map.getPathType(x,y);
+            world->mouseDown(px, py);
+            const auto click = world->mouseUp(px, py);
+            bool pass = !map.isPath(x,y);
+            if (publicPath) {
+              pass = !lit && click.refund == 0 && map.getPathType(x,y) == before;
+              world->mouseDown(px - 64, py);
+              world->mouseMove(px + 64, py);
+              pass = pass && world->bulldozeDragging();
+              world->mouseUp(px + 64, py);
+              pass = pass && map.getPathType(x,y) == before;
+              outer = true;
+              ++outside;
+            } else {
+              inner = true;
+              ++inside;
+            }
+            world->setBulldozer(false);
+            report << (pass ? "PASS " : "FAIL ") << info->scenarioPath << (publicPath ? " outside " : " inside ")
+                   << x << "," << y << " lit=" << lit << " refund=" << click.refund << std::endl;
+            failures += !pass;
+          }
+    }
+    report << "outside=" << outside << " inside=" << inside << " failures=" << failures << std::endl;
+    return !outside || !inside || failures ? 1 : 0;
+  }
   // ours: exercise scenario picking and single-click sales on disposable maps.
   if (std::getenv("ZT_SCENARIO_BUILDING_CHECKS")) {
     std::filesystem::create_directories(outDir);

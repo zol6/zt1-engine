@@ -1020,10 +1020,11 @@ static std::vector<Fences::Edge> boundaryOf(const Fences::Exhibit &ex);
 // (tileClearFenceSlot 0x4f165b) and the habitats either side reshaped
 // (exhibitsReshape 0x50c3d8) - ours drops the piece and rebuilds the exhibits)
 void Fences::remove(const Edge &e, WorldMap &map, bool wholeTank) {
-  sharedPortalCache.clear();
   auto it = this->edges.find(e);
-  if (it == this->edges.end())
+  // ours: only the map editor may open the zoo perimeter for an entrance.
+  if (it == this->edges.end() || (!this->editing && this->typeList[it->second.type].zooWall))
     return;
+  sharedPortalCache.clear();
   // (zoo.exe bulldozeFence 0x5090b5: a tank wall between two different
   // tanks takes the other tank's record of it too, 0x508c23 - ours keeps
   // one piece for both sides, tank and tank2, so it goes once)
@@ -1985,7 +1986,7 @@ void Fences::setPurity(int tank, float purity) {
 // ----------------------------------------------------------------------------
 int Fences::refundOf(const Edge &e) const {
   const Piece *p = this->at(e);
-  if (!p)
+  if (!p || (!this->editing && this->typeList[p->type].zooWall))
     return 0;
   const FenceType &t = this->typeList[p->type];
   // (zoo.exe 0x4f945b: broken, nothing; worn, half of the 80%)

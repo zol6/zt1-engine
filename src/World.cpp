@@ -4209,8 +4209,11 @@ void World::mouseMove(int x, int y) {
     }
     Fences::Edge e;
     if (this->pickFence(x, y, e)) {
-      this->highlight = e;
       if (const Fences::Piece *p = this->fences.at(e)) {
+        // ours: consume the hit without targeting the wall or anything behind it.
+        if (!this->fences.isEditing() && this->fences.types()[p->type].zooWall)
+          return;
+        this->highlight = e;
         this->hoverPrice = this->fences.refundOf(e);
         this->bulldozeTip = this->fences.types()[p->type].name;
       }
@@ -4783,7 +4786,7 @@ World::ToolResult World::bulldozeRectRelease() {
   // the question; the rest go now)
   for (const Fences::Edge &e : this->dragFences) {
     const Fences::Piece *pc = this->fences.at(e);
-    if (!pc)
+    if (!pc || this->fences.types()[pc->type].zooWall)
       continue;
     const int ex = e.alongX ? this->fences.exhibitAt(e.x, e.y - 1) : this->fences.exhibitAt(e.x - 1, e.y);
     const int other = this->fences.exhibitAt(e.x, e.y);
@@ -5675,6 +5678,9 @@ float World::confirmSell() {
 }
 
 int World::removeFence(const Fences::Edge &e) {
+  const auto *piece = this->fences.at(e);
+  if (!piece || (!this->fences.isEditing() && this->fences.types()[piece->type].zooWall))
+    return 0;
   int refund = this->fences.refundOf(e);
   this->fences.remove(e, this->worldMap);
   this->highlight = {false, -1, -1};
@@ -5695,6 +5701,8 @@ int World::confirmFenceRemoval() {
     int refund = 0;
     for (const Fences::Edge &e : this->pendingFences)
       if (const Fences::Piece *pc = this->fences.at(e)) {
+        if (this->fences.types()[pc->type].zooWall)
+          continue;
         UndoStep u{UndoStep::Kind::RemovedFence};
         u.edge = e;
         u.fenceType = !pc->gate && pc->tank < 0 ? pc->type : -1;

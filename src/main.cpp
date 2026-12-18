@@ -5161,6 +5161,81 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  // ours: test single clicks and drag removal in a disposable loaded zoo.
+  if (const char *fixture = std::getenv("ZT_PERIMETER_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream report(outDir + "/perimeter.txt");
+    if (!gameLoad(rm, fixture))
+      return 2;
+    world = g_world;
+    auto &f = world->getFences();
+    auto &map = world->getMap();
+    world->setView({0, 0, 1024, 768}, 1.0f);
+    world->objectsMutable().hideFoliage = true;
+    std::vector<Fences::Edge> walls, inner;
+    std::map<std::string, int> kinds;
+    for (const auto &[edge, piece] : f.pieces()) {
+      const auto &type = f.types()[piece.type];
+      ++kinds[type.key];
+      if (type.zooWall)
+        walls.push_back(edge);
+      else if (piece.tank < 0 && !piece.gate)
+        inner.push_back(edge);
+    }
+    for (const auto &[key, count] : kinds)
+      report << key << " " << count << std::endl;
+    int clicks = 0, drags = 0, failures = 0, removed = 0;
+    auto exercise = [&](const Fences::Edge &e, bool perimeter) {
+      const auto *tile = map.getTile(e.x, e.y);
+      if (!tile || !f.at(e))
+        return;
+      float x = e.x + (e.alongX ? 0.5f : 0), y = e.y + (e.alongX ? 0 : 0.5f);
+      world->centreOn(x, y);
+      int px, py;
+      world->pointToWindow(x, y, float(tile->height + 1), px, py);
+      Fences::Edge hit;
+      if (!world->pickFence(px, py, hit) || !(hit == e))
+        return;
+      world->setBulldozer(true);
+      world->mouseMove(px, py);
+      const bool lit = world->bulldozeEdge() == e;
+      if (world->getObjects().highlight >= 0 || (!perimeter && !lit)) {
+        world->setBulldozer(false);
+        return;
+      }
+      world->mouseDown(px, py);
+      auto result = world->mouseUp(px, py);
+      if (perimeter) {
+        ++clicks;
+        if (lit || result.refund || result.askEscape || !result.askMerge.empty() || !f.at(e))
+          ++failures;
+        if (drags < 4 && f.at(e)) {
+          world->mouseDown(px - 70, py);
+          world->mouseMove(px + 70, py);
+          drags += world->bulldozeDragging();
+          world->mouseUp(px + 70, py);
+        }
+      } else {
+        if (result.askEscape || !result.askMerge.empty())
+          world->confirmFenceRemoval();
+        removed += !f.at(e);
+      }
+      world->setBulldozer(false);
+    };
+    for (const auto &edge : walls)
+      exercise(edge, true);
+    for (const auto &edge : inner)
+      if (!removed)
+        exercise(edge, false);
+    for (const auto &edge : walls) {
+      f.remove(edge, map);
+      if (!f.at(edge) || !f.types()[f.at(edge)->type].zooWall || f.refundOf(edge) != 0)
+        ++failures;
+    }
+    report << "walls=" << walls.size() << " clicks=" << clicks << " drags=" << drags
+           << " interiorRemoved=" << removed << " failures=" << failures << std::endl;
+    return !clicks || !drags || failures || (!inner.empty() && !removed) ? 1 : 0;
+  }
   // ours: exercise the single passage separately from the protected public approach.
   if (std::getenv("ZT_ENTRY_PAVING_CHECKS")) {
     std::filesystem::create_directories(outDir);

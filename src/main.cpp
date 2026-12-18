@@ -6095,6 +6095,37 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     SDL_RenderPresent(renderer);
     note(name);
   };
+  // ours: a saved numeric use cost alone must not expose admission controls.
+  if (std::getenv("ZT_RESTROOM_CHECKS")) {
+    std::ofstream report(outDir + "/panels.txt");
+    bool ok = true;
+    auto checkPanel = [&](const PlacedObjects::Object &o, bool paid) {
+      g_hud->showBuilding(o.id);
+      const bool pass = g_hud->isPanelOpen(paid ? 21 : 20) && !g_hud->isPanelOpen(paid ? 20 : 21);
+      report << (pass ? "PASS " : "FAIL ") << o.typeName << " stored=" << o.price
+             << " pricePanel=" << g_hud->isPanelOpen(21) << std::endl;
+      ok = ok && pass;
+      g_hud->setPanelOpen(paid ? 21 : 20, false);
+    };
+    auto &objects = world->objectsMutable();
+    for (std::string type : {"bathroom", "fbatroom", "bgrstnd"}) {
+      if (!objects.add("scenery/building/" + type + ".ai", 30, 30, 0))
+        return 1;
+      auto &o = objects.all().back();
+      checkPanel(o, type == "bgrstnd");
+      o.price = 2.0f;
+      checkPanel(o, type == "bgrstnd");
+    }
+    for (int i = 0; const ScenarioInfo *info = sm->getScenario(i); ++i)
+      if (info->scenarioPath == "scenario/scn01a/scn01a.scn" && startScenario(rm, *info)) {
+        for (const auto &o : world->getObjects().objects())
+          if (o.typeName == "fbatroom") {
+            checkPanel(o, false);
+            return ok ? 0 : 1;
+          }
+      }
+    return 1;
+  }
   // ZT_SOAK=<game years> (with ZT_FLAT_LAB=1 on a blank freeform map such as
   // sm_aqua; ZT_SOAK_NIGHT=1: day/night on; ZT_SOAK_DT=<seconds a step>,
   // default 1/30): ours - a zoo with land and show-tank animals, staff,

@@ -219,7 +219,9 @@ static std::string fileDialog(bool saving) {
   ofn.lStructSize = sizeof(ofn);
   // (owned by the game's window: on top of it, the game waiting - with no
   // owner it could open behind the window, the game seeming to hang)
-  ofn.hwndOwner = GetActiveWindow() ? GetActiveWindow() : GetForegroundWindow();
+  SDL_Window *game = SDL_GetKeyboardFocus();
+  ofn.hwndOwner = game ? static_cast<HWND>(SDL_GetPointerProperty(
+      SDL_GetWindowProperties(game), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)) : GetActiveWindow();
   // (loading: the original game's own saved zoos too, .zoo)
   ofn.lpstrFilter = saving ? "Shared zoo (*.zoo)\0*.zoo\0"
                              "Engine-only save (*.zt1save)\0*.zt1save\0"
@@ -230,7 +232,8 @@ static std::string fileDialog(bool saving) {
   // (zoo.exe saveZooDialog 0x4769ac, loadZooDialog 0x4cc0d7: the file box
   // starts on zoo.ini [user] lastfile; only with none, in the saved games'
   // folder - 0x4cb6b6)
-  const std::string last = SaveGame::lastFile();
+  std::string last = SaveGame::lastFile();
+  std::replace(last.begin(), last.end(), '/', '\\');
   if (!last.empty() && last.size() < MAX_PATH)
     std::memcpy(file, last.c_str(), last.size() + 1);
   ofn.lpstrFile = file;
@@ -244,7 +247,21 @@ static std::string fileDialog(bool saving) {
     ofn.Flags|=OFN_EXPLORER|OFN_ENABLEHOOK|OFN_ENABLESIZING;
     ofn.lpfnHook=saveFormatHook;
   }
+  // ours: SDL normally minimises exclusive fullscreen on focus loss. Windows
+  // disables the owner during a modal dialog, so minimising it hides both.
+  const char *key = SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS;
+  const char *previous = SDL_GetHint(key);
+  const bool hadHint = previous != nullptr;
+  const std::string oldHint = previous ? previous : "";
+  SDL_SetHintWithPriority(key, "0", SDL_HINT_OVERRIDE);
   BOOL ok = saving ? GetSaveFileNameA(&ofn) : GetOpenFileNameA(&ofn);
+  if (!ok)
+    if (DWORD error = CommDlgExtendedError())
+      SDL_Log("[Save] Windows file dialog error 0x%lx", error);
+  if (hadHint)
+    SDL_SetHintWithPriority(key, oldHint.c_str(), SDL_HINT_OVERRIDE);
+  else
+    SDL_ResetHint(key);
   if(ok&&saving)SDL_Log("[Save] dialog selected format %lu",ofn.nFilterIndex);
   return ok ? std::string(file) : std::string();
 #else

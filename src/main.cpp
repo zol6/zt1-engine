@@ -7931,6 +7931,31 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     return 0;
   }
 
+  // ours: interactive Windows dialog regression check on a fresh freeform map.
+  if (std::getenv("ZT_SAVE_DIALOG_CHECKS")) {
+    SDL_Window *win = SDL_GetRenderWindow(renderer);
+    SDL_ShowWindow(win);
+    SDL_RaiseWindow(win);
+    SDL_SyncWindow(win);
+    Display::setMode(Display::Mode::Fullscreen);
+    SDL_SyncWindow(win);
+    SaveGame::setLastFile(outDir + "/probe.zoo");
+    capture("before_save");
+    auto ready = [&] {
+      SDL_PumpEvents();
+      SDL_Log("[DialogTest] mode %s, flags %llu, focus %d", Display::modeName(Display::mode()),
+              (unsigned long long)SDL_GetWindowFlags(win), SDL_GetKeyboardFocus() == win);
+      return Display::mode() == Display::Mode::Fullscreen &&
+             !(SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) && SDL_GetKeyboardFocus() == win;
+    };
+    if (!ready() || !gameSave() || !ready())
+      return 1;
+    if (!gameLoad(rm) || !ready())
+      return 2;
+    if (!SaveGame::askSavePath().empty() || !ready())
+      return 3;
+    return 0;
+  }
   // Buttons clicked with made-up input (layout units, on the button as
   // last drawn), returning the action it asked for
   auto click = [&](int id) {

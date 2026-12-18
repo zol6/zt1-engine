@@ -16,6 +16,7 @@ struct Switch {
 
 inline bool allUnlocked = true;   // freeform: every item from day one (off: month by month)
 inline bool fenceModes = true;    // fence drag modes, Tab cycles (off: follows the mouse)
+inline bool parallelKeepers = true; // addition: share assigned duties and rake once per pile
 inline bool staffPaths = true;    // staff keep to paths, idle on them (off: roam open ground)
 inline bool smoothRoutes = true;  // walkers' routes straightened (off: tile to tile)
 inline bool mapTooltips = true;   // tool hints over the map (off: buttons only)
@@ -75,6 +76,7 @@ inline std::vector<Switch> &all() {
       {"fastforward", "an attached speed button cycles normal, double and five-times speed without changing pause (off: original controls and normal speed)", &fastForward},
       {"allunlocked", "freeform items all available from the start (off: released month by month)", &allUnlocked},
       {"fencemodes", "fence drag modes, Tab to cycle (off: the fence follows the mouse)", &fenceModes},
+      {"parallelkeepers", "assigned zookeepers share work and rake once per pile", &parallelKeepers},
       {"staffpaths", "staff take paths and idle on them (off: wander open ground)", &staffPaths},
       {"smoothroutes", "routes straightened where the way is clear (off: tile by tile)", &smoothRoutes},
       {"maptooltips", "tool hints shown over the map (off: only on buttons)", &mapTooltips},

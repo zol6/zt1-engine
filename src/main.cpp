@@ -5161,6 +5161,90 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  // ours: exercise the actual scheduler, gate, pathfinding and animation steps.
+  if (std::getenv("ZT_PARALLEL_KEEPER_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream log(outDir + "/keepers.txt");
+    log << "default=" << Features::parallelKeepers << std::endl;
+    for (int run = 0; run < 3; ++run) {
+      Features::parallelKeepers = run != 2;
+      if (!world->loadBlank(56, 56))
+        return 2;
+      auto &map = world->getMap();
+      auto &f = world->getFences();
+      auto &staff = world->getStaff();
+      auto &animals = world->getAnimals();
+      auto &items = world->getItems();
+      int type = f.typeIndex("chainlnk");
+      if (type < 0)
+        return 3;
+      for (int k = 18; k < 34; ++k) {
+        f.place({true, k, 18}, type, 1, map);
+        f.place({true, k, 34}, type, 2, map);
+        f.place({false, 18, k}, type, 3, map);
+        f.place({false, 34, k}, type, 4, map);
+      }
+      for (int id : f.updateExhibits(map, 1, 0, 1))
+        f.finishExhibit(id, "Keeper test", map);
+      int ex = f.exhibitAt(25, 25);
+      if (ex < 0)
+        return 4;
+      f.moveGate({true, 24, 18});
+      const int zebra = animals.typeOfFile("animals/zebra.ai");
+      int animal = animals.adopt(zebra, false, 30.5f, 29.5f, map, f, true);
+      if (animal < 0)
+        return 5;
+      animals.rehome(map, f);
+      auto *a = animals.member(animal);
+      f.exhibit(ex)->animals = 1;
+      a->exhibit = ex;
+      a->health = run == 1 ? 1 : animals.types()[zebra].maxHits;
+      a->hunger = run == 1 ? 100 : 0;
+      if (run != 1)
+        items.addFood(ex, 22.5f, 22.5f, 1, animals.keeperFoodOf(zebra));
+      for (int k = 0; k < 12; ++k)
+        items.addDung(ex, 21.5f + k % 4 * 2, 25.5f + k / 4 * 2, false, 1);
+      for (int k = 0; k < 4; ++k) {
+        int id = staff.hire(staff.typeOfFile("staff/keeper.ai"), 22.5f + k, 16.5f, map, f);
+        if (id < 0 || staff.assign(id, ex, f))
+          return 6;
+      }
+      world->reindex();
+      int peak = 0, repeats = 0, collisions = 0, mixed = 0, tick = 0;
+      std::set<int> workers;
+      for (; tick < 6000 && (!items.ofKind(ZooItems::Kind::Dung, ex).empty() ||
+                             (run == 1 && animals.needsHealing(*a))); ++tick) {
+        staff.update(0.05f, map, f);
+        std::set<int> piles, patients;
+        int feeders = 0;
+        for (const auto &m : staff.members()) {
+          if (m.job != Staff::Job::Visit)
+            continue;
+          if (m.phase == 4 || m.phase == 5) {
+            collisions += !piles.insert(m.jobItem).second;
+            workers.insert(m.id);
+            if (m.phase == 5)
+              repeats = std::max(repeats, m.playsLeft);
+          }
+          if (m.phase == 7 || m.phase == 8)
+            collisions += !patients.insert(m.jobAnimal).second;
+          if (m.phase == 2 || m.phase == 9)
+            ++feeders;
+        }
+        collisions += feeders > 1;
+        peak = std::max(peak, int(piles.size()));
+        mixed += feeders && !patients.empty() && !piles.empty();
+      }
+      log << "run=" << run << " peak=" << peak << " workers=" << workers.size() << " plays=" << repeats
+          << " collisions=" << collisions << " mixed=" << mixed << " seconds=" << tick * 0.05
+          << " remaining=" << items.ofKind(ZooItems::Kind::Dung, ex).size()
+          << " food=" << items.ofKind(ZooItems::Kind::Food, ex).size() << " health=" << a->health << std::endl;
+      if (tick == 6000 || (run != 2 && collisions) || repeats != (run == 2 ? 4 : 1) || (run == 0 && peak != 4) ||
+          (run == 1 && (!mixed || animals.needsHealing(*a) || items.ofKind(ZooItems::Kind::Food, ex).size() != 1)))
+        return 7;
+    }
+    return 0;
+  }
   // ours: test single clicks and drag removal in a disposable loaded zoo.
   if (const char *fixture = std::getenv("ZT_PERIMETER_CHECKS")) {
     std::filesystem::create_directories(outDir);

@@ -2012,6 +2012,10 @@ bool Staff::cleans(const Member &m, const ZooItems::Item &dung) const {
   if (dung.kind != ZooItems::Kind::Dung || m.type < 0 || m.type >= static_cast<int>(this->typeList.size()) || !this->items)
     return false;
   const std::vector<int> &dirt = this->typeList[m.type].dirt;
+  // measured: base-game staff/keeper.ai has bClean but no cDirt list.
+  // Only ordinary poo belongs to a keeper without explicit dirt types.
+  if (dirt.empty() && this->typeList[m.type].kind == Kind::Keeper)
+    return !ZooItems::dinoDung(dung);
   return std::find(dirt.begin(), dirt.end(), this->items->dirtType(dung)) != dirt.end();
 }
 
@@ -2113,6 +2117,12 @@ void Staff::keepersAt(int exhibit, int self, const Fences &fences, int &inDuties
   }
 }
 
+// addition: only explicit land keeper assignments can bypass the visit limit.
+static bool sharesExhibit(const Staff::Member &m, Staff::Kind kind, int exhibit) {
+  return Features::parallelKeepers && kind == Staff::Kind::Keeper &&
+         std::find(m.exhibits.begin(), m.exhibits.end(), exhibit) != m.exhibits.end();
+}
+
 bool Staff::keeperWork(Member &m, const WorldMap &map, Fences &fences, int finished) {
   // Exhibits gone (a fence taken out) leave the schedule
   m.exhibits.erase(std::remove_if(m.exhibits.begin(), m.exhibits.end(),
@@ -2186,13 +2196,37 @@ bool Staff::keeperWork(Member &m, const WorldMap &map, Fences &fences, int finis
   for (int ex : list) {
     // (zoo.exe habitatNextNeedingVisit 0x49e8fa: the habitat just finished is marked visited and
     // is never the one handed on - `finished`, the hop's; the unit stands outside it by then)
-    if (ex == standingIn || ex == finished || !needsVisit(m, ex, fences))
+    const bool share = sharesExhibit(m, this->typeList[m.type].kind, ex);
+    if ((!share && ex == standingIn) || ex == finished || !needsVisit(m, ex, fences))
       continue;
     int inDuties = 0, headed = 0;
     keepersAt(ex, m.id, fences, inDuties, headed);
     ZT_STEP("0x49d7c7", "Keepers there: at their duties (+0xf0) and headed for it (+0xf4)", {"pass", pass + 1},
             {"exhibit", fences.exhibit(ex)->name}, {"at duties", inDuties}, {"headed", headed});
-    if (pass == 0 ? inDuties > 0 || headed > 0 : inDuties + headed >= 2)
+    if (share) {
+      // headed already includes those working inside. Dispatch at most one
+      // keeper per pile, sick animal and feeding job, or one routine visit.
+      if (pass != 0)
+        continue;
+      if (headed > 0) {
+        int jobs = static_cast<int>(dungFor(m, ex).size());
+        bool feed = false;
+        if (this->animals)
+          for (const auto &a : this->animals->members())
+            if (a.exhibit == ex && !a.boxed && caresFor(m, a.type)) {
+              jobs += this->animals->needsHealing(a);
+              feed = feed || (!a.egg && this->items->foodIn(ex, this->animals->keeperFoodOf(a.type)) <= 0);
+            }
+        if (headed >= jobs + int(feed))
+          continue;
+      }
+      if (ex == standingIn) {
+        placed(m.id, map, fences);
+        if (m.job == Job::Visit)
+          return true;
+        continue;
+      }
+    } else if (pass == 0 ? inDuties > 0 || headed > 0 : inDuties + headed >= 2)
       continue;
     if (pass == 1) {
       auto last = this->lastVisit.find(ex);
@@ -2686,6 +2720,20 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
     default:
       break; // (food, healing, dung: as a keeper's, under the water)
     }
+  // addition: active walks and animations are the reservations. Changing
+  // jobs, firing or picking up a keeper releases the work without saved state.
+  auto claimed = [&](int walking, int working, int id) {
+    if (!Features::parallelKeepers || t.kind != Kind::Keeper)
+      return false;
+    for (const Member &other : this->list) {
+      if (other.id == m.id || other.id == this->carried || other.job != Job::Visit ||
+          other.visit != m.visit || (other.phase != walking && other.phase != working))
+        continue;
+      if (walking == 9 || (walking == 8 ? other.jobAnimal : other.jobItem) == id)
+        return true;
+    }
+    return false;
+  };
   switch (m.phase) {
   case 0: { // outside the gate: in through it
     // zoo.exe 0x49f644 (Task65_KeeperGoToHabitat's atTarget): not a tank,
@@ -2696,7 +2744,7 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
     // keeper at work and +0xf0 under 2 it takes task 0x6e - not compared)
     int inDuties = 0, headed = 0;
     keepersAt(m.visit, m.id, fences, inDuties, headed);
-    if (inDuties > 1) {
+    if (inDuties > 1 && !sharesExhibit(m, t.kind, m.visit)) {
       ZT_STEP("0x49f644", "Aborted going to habitat: more than one keeper at their duties there",
               {"exhibit", ex->name}, {"at duties", inDuties});
       done();
@@ -2726,7 +2774,7 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
     // can't get there (11004, priority 2); both lists are emptied as its
     // duties in a habitat begin and end. Job1's atTarget (0x508396) then
     // starts Job2_PutDownFood (0x508448) at the spot.
-    if (hungry) {
+    if (hungry && !claimed(9, 2, -1)) {
       int kx = static_cast<int>(std::floor(m.x)), ky = static_cast<int>(std::floor(m.y));
       int gx = static_cast<int>(std::floor(m.inX)), gy = static_cast<int>(std::floor(m.inY));
       std::vector<std::pair<int, int>> near, all;
@@ -2872,7 +2920,7 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
       };
       auto toHeal = [&](const Animals::Member &a) {
         return a.exhibit == m.visit && !a.boxed && this->animals->needsHealing(a) && caresFor(m, a.type) &&
-               std::find(m.unreachable.begin(), m.unreachable.end(), a.id) == m.unreachable.end() && !staffOn(a);
+               !claimed(8, 7, a.id) && std::find(m.unreachable.begin(), m.unreachable.end(), a.id) == m.unreachable.end() && !staffOn(a);
       };
       int count = 0;
       for (const Animals::Member &a : this->animals->members())
@@ -2909,6 +2957,8 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
     float best = 1e9f;
     // (keeperPickDung 0x4a2ab8: only the dirt its cDirt lists, slot 0x324)
     for (int id : dungFor(m, m.visit)) {
+      if (claimed(4, 5, id))
+        continue;
       const ZooItems::Item *it = this->items->item(id);
       // (not one on a tile it found no way to: 0x4a2ab8 reads +0x27c)
       if (std::find(m.invalid.begin(), m.invalid.end(),
@@ -2987,6 +3037,12 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
       play(m, "subclean", 2);
     else
       playSet(m, "bclean", "clean", 4);
+    // addition: retain the first rake and its sound from the keeper definition.
+    if (Features::parallelKeepers && t.kind == Kind::Keeper && m.playsLeft > 1) {
+      if (!m.steps.empty())
+        m.steps.resize(1);
+      m.playsLeft = 1;
+    }
     return;
   case 5: // raked
     ZT_STEP("", "Rakes up a dung pile", {"pile", m.jobItem});
@@ -3437,7 +3493,7 @@ void Staff::placed(int id, const WorldMap &map, Fences &fences) {
     return;
   int inDuties = 0, headed = 0;
   keepersAt(ex, m->id, fences, inDuties, headed);
-  if (inDuties > 0)
+  if (inDuties > 0 && !sharesExhibit(*m, kind, ex))
     return;
   for (const auto &kv : fences.pieces()) {
     if (!kv.second.gate || fences.exhibitOf(kv.first) != ex)

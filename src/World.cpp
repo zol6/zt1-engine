@@ -2058,11 +2058,15 @@ void World::setPathTool(const std::string &type, int cost) {
 // placeObject 0x4d9088 paints it dirt first - layPathTile)
 Fences::Fit World::pathFit(int x, int y) const {
   Fences::Fit f = this->fences.tileFit(x, y, this->worldMap, true);
-  if (f != Fences::Fit::Ok)
+  // ours: only the map's one entrance square is a passage through the
+  // gate footprint. Let the path tool pave it without making it removable.
+  const bool passage = f == Fences::Fit::InTheWay && this->fences.insideZoo(x, y) &&
+                       x == this->zooReader.getEntranceX() && y == this->zooReader.getEntranceY();
+  if (!passage && f != Fences::Fit::Ok)
     return f;
   if (this->fences.exhibitAt(x, y) >= 0 || !this->worldMap.pathShapeOk(x, y))
     return Fences::Fit::Outside;
-  if (this->index.blocked(x, y))
+  if (!passage && this->index.blocked(x, y))
     return Fences::Fit::InTheWay;
   int have = this->worldMap.getPathType(x, y);
   if (have >= 0 && this->worldMap.getPathTypes()[have] == this->pathTool)

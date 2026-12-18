@@ -5161,6 +5161,71 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  // ours: exercise the single passage separately from the protected public approach.
+  if (std::getenv("ZT_ENTRY_PAVING_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream report(outDir + "/paving.txt");
+    int tested = 0, failures = 0;
+    for (int i = 0; const ScenarioInfo *info = sm->getScenario(i); ++i) {
+      if (!startScenario(rm, *info))
+        continue;
+      auto &map = world->getMap();
+      auto &f = world->getFences();
+      const int x = world->mapReader().getEntranceX(), y = world->mapReader().getEntranceY();
+      const auto *tile = map.getTile(x, y);
+      if (!tile || f.tileFit(x, y, map, true) != Fences::Fit::InTheWay)
+        continue;
+      ++tested;
+      world->setView({0, 0, 1024, 768}, 1.0f);
+      world->centreOn(x + 0.5f, y + 0.5f);
+      int px, py;
+      world->pointToWindow(x + 0.5f, y + 0.5f, float(tile->height), px, py);
+      const auto old = world->pathTypeAt(x, y);
+      const std::string type = old == "path" ? "dirtpath" : "path";
+      auto pave = [&] {
+        world->setPathTool(type, 25);
+        world->mouseDown(px, py);
+        auto result = world->mouseUp(px, py);
+        bool pass = result.cost == 25 && world->pathTypeAt(x, y) == type && !world->canLayPath(x, y);
+        world->setPathTool("", 0);
+        return pass;
+      };
+      bool changed = pave();
+      world->undo();
+      bool restored = world->pathTypeAt(x, y) == old;
+      map.setPath(x, y, "");
+      bool filled = pave();
+      world->setBulldozer(true);
+      // Avoid demolishing a foreground prop instead of testing the passage.
+      world->mouseMove(px, py);
+      for (int turn = 0; turn < 3 && !world->bulldozeName().empty(); ++turn) {
+        world->rotateView(1);
+        world->pointToWindow(x + 0.5f, y + 0.5f, float(tile->height), px, py);
+        world->mouseMove(px, py);
+      }
+      const auto target = world->bulldozeName();
+      const auto lit = world->bulldozePathTile();
+      world->mouseDown(px, py);
+      auto sale = world->mouseUp(px, py);
+      world->setBulldozer(false);
+      bool safe = lit.first < 0 && world->pathTypeAt(x, y) == type && sale.refund == 0;
+      int protectedTiles = 0;
+      for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+          if ((dx || dy) && f.tileFit(x + dx, y + dy, map, true) != Fences::Fit::Ok) {
+            ++protectedTiles;
+            safe = safe && !world->canLayPath(x + dx, y + dy);
+          }
+      bool ok = changed && restored && filled && safe && protectedTiles > 0;
+      failures += !ok;
+      report << (ok ? "PASS " : "FAIL ") << info->scenarioPath << " " << x << "," << y
+             << " old=" << old << " change=" << changed << " undo=" << restored << " fill=" << filled
+             << " safe=" << safe << " target=" << target << " refund=" << sale.refund
+             << " lit=" << lit.first << "," << lit.second << " protected=" << protectedTiles << std::endl;
+    }
+    report << "tested=" << tested << " failures=" << failures << std::endl;
+    return !tested || failures ? 1 : 0;
+  }
   // ours: click and drag over the public approach, then remove a normal zoo path.
   if (std::getenv("ZT_GATE_PATH_CHECKS")) {
     std::filesystem::create_directories(outDir);

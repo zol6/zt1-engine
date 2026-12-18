@@ -21,9 +21,12 @@ public:
 
   void setImage(const std::string &path);
   const std::string &getImagePath() const { return this->image_path; }
-  // A UIImageSet's images (its animation= lines), one shown at a time
+  // ui/teraform.lyt uses image= for brush TGAs. Prefer animation= when present.
   std::vector<std::string> getImageSet() const {
-    return this->ini_reader->getList(this->name, "animation");
+    auto images = this->ini_reader->getList(this->name, "animation");
+    if (images.empty())
+      return this->ini_reader->getList(this->name, "image");
+    return images;
   }
 
   SDL_Rect computeRect(SDL_Renderer *renderer, SDL_Rect *parent_rect) override;

@@ -7953,6 +7953,47 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     std::string line = std::string(what) + (ok ? " ok" : " FAILED");
     note(line.c_str());
   };
+  // ours: exercise both terrain tabs through the actual +/- buttons (ui/teraform.lyt).
+  if (std::getenv("ZT_BRUSH_CHECKS")) {
+    g_hud->showPanel(8, "fence");
+    capture("brush_start");
+    bool ok = true;
+    int step = 0;
+    auto verify = [&](int expected) {
+      capture(("brush_" + std::to_string(++step)).c_str());
+      auto *plus = g_hud->getElementById(3310);
+      auto *minus = g_hud->getElementById(3314);
+      auto state = g_hud->terraformState();
+      auto *image = dynamic_cast<UiImage *>(g_hud->getElementById(3320));
+      bool pass = state.active && state.size == expected && plus && minus && image &&
+                  !image->getImagePath().empty() && !plus->isHidden() && !minus->isHidden() &&
+                  plus->isDisabled() == (expected == 5) && minus->isDisabled() == (expected == 1);
+      check(("brush expected " + std::to_string(expected) + ", got " + std::to_string(state.size)).c_str(), pass);
+      ok = ok && pass;
+    };
+    for (int tab : {3362, 3361}) {
+      click(tab);
+      verify(2);
+      bool correctTab = g_hud->terraformState().painting == (tab == 3362);
+      check("terrain tab selected", correctTab);
+      ok = ok && correctTab;
+      click(3314);
+      verify(1);
+      click(3314);
+      verify(1);
+      for (int n = 2; n <= 5; ++n) {
+        click(3310);
+        verify(n);
+      }
+      click(3310);
+      verify(5);
+      for (int n = 4; n >= 2; --n) {
+        click(3314);
+        verify(n);
+      }
+    }
+    return ok ? 0 : 1;
+  }
   // ZT_SCENARIO_PAGE=<part of a scenario's path, "scn03"; "scn03:12" also
   // plays 12 checks of its goals first>: that scenario started as from the
   // menu, its page (zooinfo4.lyt) opened and shown - the name, the story and

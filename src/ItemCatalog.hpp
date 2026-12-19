@@ -47,6 +47,7 @@ struct CatalogItem {
   // [Icon]'s icons, one per facing (objects: SE, SW, NW, NE), which the buy
   // panels' rotate buttons step through; icons[0] == icon
   std::vector<std::string> icons;
+  std::string femaleIcon; // addition: optional alternative for the adoption grid
   int nameId = 0;    // cNameID (lang DLL string, and the unlock lists' id)
   std::string name;
   int cost = 0;      // cPurchaseCost

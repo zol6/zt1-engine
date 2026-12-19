@@ -19,6 +19,7 @@ inline bool fenceModes = true;    // fence drag modes, Tab cycles (off: follows 
 inline bool parallelKeepers = true; // addition: share assigned duties and rake once per pile
 inline bool extraFunding = true; // addition: two paid levels above maximum
 inline bool clearUnusedFood = true; // addition: rake food no resident eats
+inline bool sexIcons = true; // addition: show the chosen sex in the adoption grid
 inline bool staffPaths = true;    // staff keep to paths, idle on them (off: roam open ground)
 inline bool smoothRoutes = true;  // walkers' routes straightened (off: tile to tile)
 inline bool mapTooltips = true;   // tool hints over the map (off: buttons only)
@@ -81,6 +82,7 @@ inline std::vector<Switch> &all() {
       {"parallelkeepers", "assigned zookeepers share work and rake once per pile", &parallelKeepers},
       {"extrafunding", "allow Advanced and Premium research funding", &extraFunding},
       {"clearunusedfood", "keepers remove food no resident eats", &clearUnusedFood},
+      {"sexicons", "show sex-specific animal adoption icons", &sexIcons},
       {"staffpaths", "staff take paths and idle on them (off: wander open ground)", &staffPaths},
       {"smoothroutes", "routes straightened where the way is clear (off: tile by tile)", &smoothRoutes},
       {"maptooltips", "tool hints shown over the map (off: only on buttons)", &mapTooltips},

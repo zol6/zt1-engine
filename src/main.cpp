@@ -5161,6 +5161,46 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  if (std::getenv("ZT_SEX_ICON_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream log(outDir + "/icons.txt");
+    if (!world->loadBlank(56, 56))
+      return 1;
+    createHud(rm, world, 100000);
+    g_hud->showPanel(3, "animals");
+    g_hud->setFilter(3, 0);
+    auto *grid = dynamic_cast<UiScrollingRegion *>(g_hud->getElementById(2019));
+    auto click = [&](int id) {
+      auto *button = dynamic_cast<UiButton *>(g_hud->getElementById(id));
+      if (button && button->onClick) {
+        button->setToggledOn(true);
+        button->onClick();
+      }
+    };
+    for (const std::string file : {"animals/lion.ai", "animals/zebra.ai"}) {
+      if (!grid || !grid->onSelect || !g_hud->selectBuyItem(3, file))
+        return 2;
+      const int index = grid->getSelected();
+      grid->onSelect(index);
+      click(2000);
+      const auto male = grid->selectedIcon();
+      if (!g_hud->isPanelOpen(27))
+        click(2050);
+      const int row = grid->getScrollPosition();
+      click(2001);
+      const auto female = grid->selectedIcon();
+      bool sex = false;
+      log << file << " male=" << male << " female=" << female << " plaque=" << g_hud->adoptPlaqueShown() << std::endl;
+      if (male.empty() || female.empty() || (file == "animals/lion.ai") != (male != female) ||
+          g_hud->animalToolFile(sex) != file || !sex || grid->getSelected() != index ||
+          grid->getScrollPosition() != row || g_hud->adoptPlaqueShown() != file)
+        return 3;
+      click(2000);
+      if (grid->selectedIcon() != male || g_hud->animalToolFile(sex) != file || sex)
+        return 4;
+    }
+    return 0;
+  }
   // ours: exercise the actual scheduler, gate, pathfinding and animation steps.
   if (std::getenv("ZT_PARALLEL_KEEPER_CHECKS")) {
     std::filesystem::create_directories(outDir);

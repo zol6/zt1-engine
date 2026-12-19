@@ -228,6 +228,9 @@ void ItemCatalog::load(ResourceManager *rm, bool force) {
       return std::string();
     };
     item.icon = value("icon", "icon");
+    const auto femaleIcon = ai.get("f/icon", "icon");
+    if (!femaleIcon.empty() && femaleIcon != item.icon && rm->hasResource(femaleIcon + ".ani"))
+      item.femaleIcon = femaleIcon;
     // Staff show their female icon (measured: every staff icon in the
     // original's Hire Staff panel is the f/ one); animals their male
     if (file.rfind("staff/", 0) == 0 && !ai.get("f/icon", "icon").empty())

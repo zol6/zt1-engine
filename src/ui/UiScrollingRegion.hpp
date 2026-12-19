@@ -38,6 +38,9 @@ public:
   // Shows another icon for one item (a rotated item's other facing)
   void setItemIcon(int index, const std::string &icon);
   int getSelected() const { return this->selected; }
+  std::string selectedIcon() const {
+    return selected >= 0 && selected < (int)items.size() ? items[selected].icon : std::string();
+  }
   void setSelected(int index);
   // Called when the player picks an item
   std::function<void(int)> onSelect;

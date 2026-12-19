@@ -64,6 +64,7 @@ static std::string extrasLabel(const std::string &name) {
       {"parallelkeepers", "Parallel zookeepers"},
       {"extrafunding", "Extra funding levels"},
       {"clearunusedfood", "Clear unused food"},
+      {"sexicons", "Animal sex icons"},
       {"staffpaths", "Staff on paths"},  {"smoothroutes", "Smooth walking"},
       {"maptooltips", "Map hints"},      {"elevatedpaths", "Raised paths"},
       {"pathmodes", "Path modes"},       {"hotkeys", "Extra hotkeys"},   {"wheelzoom", "Wheel zoom"},
@@ -720,6 +721,15 @@ void UiGameScreen::setupBuyPanels() {
           if (i >= 0 && i < (int)self->items.size() && self->category == "animals") {
             this->animalPick = self->items[i]->file;
             this->animalPickFemale = sex == 1;
+            // addition: replace just the art so selection and scrolling survive.
+            if (Features::sexIcons) {
+              for (int j = 0; j < (int)self->items.size(); ++j)
+                self->region->setItemIcon(j, this->facingIcon(*self, self->items[j]));
+              if (this->isPanelOpen(27)) {
+                this->adoptPlaqueFile.clear();
+                this->showAdoptPlaque(this->animalPick);
+              }
+            }
           }
           // (one gender lit at a time)
           for (int other = 0; other < 2; other++)
@@ -845,6 +855,8 @@ bool UiGameScreen::passesFilter(int panelId, const CatalogItem &item) const {
 // An item's icon for the current facing (items with fewer icons than
 // facings, like the animals, keep theirs)
 const std::string &UiGameScreen::facingIcon(const BuyPanel &panel, const CatalogItem *item) const {
+  if (Features::sexIcons && panel.category == "animals" && this->animalPickFemale && !item->femaleIcon.empty())
+    return item->femaleIcon;
   if (item->icons.empty())
     return item->icon;
   return item->icons[panel.facing % item->icons.size()];

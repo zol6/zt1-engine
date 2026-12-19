@@ -48,15 +48,22 @@ void UiStatusImage::draw(SDL_Renderer *renderer, SDL_Rect *layout_rect) {
   SDL_Rect rect = this->getRect(this->ini_reader->getSection(this->name), layout_rect);
   this->last_rect = rect;
   SDL_Texture *tex = pick < images.size() ? images[pick] : nullptr;
-  if (tex && value > 0) {
+  if (tex) {
     int tw = 0, th = 0;
     ArtScaler::querySize(tex, &tw, &th);
-    int full = rect.w > 0 ? rect.w : tw;
-    int w = full * value / 100;
-    SDL_Rect src = ArtScaler::toTexture(tex, {0, 0, std::min(w, tw), th});
-    SDL_Rect dst = {rect.x, rect.y, w, th};
-    RenderSettings::applyArtScaleMode(tex);
-    ZT_RenderCopy(renderer, tex, &src, &dst);
+    // main.lyt omits dy. Hit-test the whole track, even at zero.
+    if (this->last_rect.h <= 0)
+      this->last_rect.h = th;
+    if (this->last_rect.w <= 0)
+      this->last_rect.w = tw;
+    if (value > 0) {
+      int full = this->last_rect.w;
+      int w = full * value / 100;
+      SDL_Rect src = ArtScaler::toTexture(tex, {0, 0, std::min(w, tw), th});
+      SDL_Rect dst = {rect.x, rect.y, w, th};
+      RenderSettings::applyArtScaleMode(tex);
+      ZT_RenderCopy(renderer, tex, &src, &dst);
+    }
   }
   this->drawChildren(renderer, &rect);
 }

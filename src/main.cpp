@@ -5161,6 +5161,33 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  if (std::getenv("ZT_STATUS_HOVER_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream log(outDir + "/hover.txt");
+    if (!world->loadBlank(56, 56))
+      return 1;
+    createHud(rm, world, 100000);
+    bool ok = true;
+    for (int id : {1011, 1013}) {
+      auto *bar = dynamic_cast<UiStatusImage *>(g_hud->getElementById(id));
+      if (!bar)
+        return 2;
+      for (int value : {0, 37, 100}) {
+        bar->setValue(value);
+        drawHud(renderer, rm);
+        const auto r = bar->getLastRect();
+        log << id << " " << r.w << "x" << r.h << " help=" << rm->getString(30000 + id);
+        for (int x : {r.x + 1, r.x + r.w - 2}) {
+          g_hud->setMouse(x, r.y + std::max(1, r.h / 2), SDL_GetTicks());
+          const auto tip = g_hud->tooltipText();
+          log << " [" << tip << "]";
+          ok &= r.h > 0 && tip.find(std::to_string(value)) != std::string::npos;
+        }
+        log << std::endl;
+      }
+    }
+    return ok ? 0 : 3;
+  }
   if (std::getenv("ZT_SEX_ICON_CHECKS")) {
     std::filesystem::create_directories(outDir);
     std::ofstream log(outDir + "/icons.txt");

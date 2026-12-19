@@ -624,6 +624,8 @@ private:
   bool cleans(const Member &m, const ZooItems::Item &dung) const;
   // The dung piles in an exhibit it cleans up
   std::vector<int> dungFor(const Member &m, int exhibit) const;
+  std::vector<int> cleanupFor(const Member &m, int exhibit) const;
+  bool unusedFood(const Member &m, const ZooItems::Item &item) const;
   void face(Member &m, float x, float y);
   // A path over the tiles from a member to a goal (tile); empty: none
   bool findPath(Member &m, int gx, int gy, const WorldMap &map, const Fences &fences,

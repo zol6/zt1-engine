@@ -63,6 +63,7 @@ static std::string extrasLabel(const std::string &name) {
       {"allunlocked", "All unlocked"},   {"fencemodes", "Fence modes"},
       {"parallelkeepers", "Parallel zookeepers"},
       {"extrafunding", "Extra funding levels"},
+      {"clearunusedfood", "Clear unused food"},
       {"staffpaths", "Staff on paths"},  {"smoothroutes", "Smooth walking"},
       {"maptooltips", "Map hints"},      {"elevatedpaths", "Raised paths"},
       {"pathmodes", "Path modes"},       {"hotkeys", "Extra hotkeys"},   {"wheelzoom", "Wheel zoom"},

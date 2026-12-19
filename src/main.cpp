@@ -5166,7 +5166,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     std::filesystem::create_directories(outDir);
     std::ofstream log(outDir + "/keepers.txt");
     log << "default=" << Features::parallelKeepers << std::endl;
-    for (int run = 0; run < 3; ++run) {
+    for (int run = 0; run < 5; ++run) {
       Features::parallelKeepers = run != 2;
       if (!world->loadBlank(56, 56))
         return 2;
@@ -5190,19 +5190,20 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       if (ex < 0)
         return 4;
       f.moveGate({true, 24, 18});
-      const int zebra = animals.typeOfFile("animals/zebra.ai");
-      int animal = animals.adopt(zebra, false, 30.5f, 29.5f, map, f, true);
+      const int species = animals.typeOfFile(run >= 3 ? "animals/elephant.ai" : "animals/zebra.ai");
+      int animal = animals.adopt(species, false, 30.5f, 29.5f, map, f, true);
       if (animal < 0)
         return 5;
       animals.rehome(map, f);
       auto *a = animals.member(animal);
       f.exhibit(ex)->animals = 1;
       a->exhibit = ex;
-      a->health = run == 1 ? 1 : animals.types()[zebra].maxHits;
+      a->health = run == 1 ? 1 : animals.types()[species].maxHits;
       a->hunger = run == 1 ? 100 : 0;
+      int good = -1;
       if (run != 1)
-        items.addFood(ex, 22.5f, 22.5f, 1, animals.keeperFoodOf(zebra));
-      for (int k = 0; k < 12; ++k)
+        good = items.addFood(ex, 22.5f, 22.5f, 1, animals.keeperFoodOf(species));
+      for (int k = 0; run < 3 && k < 12; ++k)
         items.addDung(ex, 21.5f + k % 4 * 2, 25.5f + k / 4 * 2, false, 1);
       for (int k = 0; k < 4; ++k) {
         int id = staff.hire(staff.typeOfFile("staff/keeper.ai"), 22.5f + k, 16.5f, map, f);
@@ -5210,6 +5211,31 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
           return 6;
       }
       world->reindex();
+      // addition: old meat in an elephant exhibit, with and without a returning lion.
+      if (run >= 3) {
+        const int lion = animals.typeOfFile("animals/lion.ai");
+        const int meat = items.addFood(ex, 24.5f, 25.5f, 1, animals.keeperFoodOf(lion));
+        bool raked = false;
+        for (int tick = 0; tick < 1200 && items.item(meat); ++tick) {
+          staff.update(0.05f, map, f);
+          for (const auto &keeper : staff.members())
+            if (!raked && keeper.job == Staff::Job::Visit && keeper.phase == 5 && keeper.jobItem == meat) {
+              raked = true;
+              if (run == 4) {
+                int id = animals.adopt(lion, false, 28.5f, 28.5f, map, f, true);
+                if (id < 0)
+                  return 8;
+                animals.member(id)->exhibit = ex;
+                f.exhibit(ex)->animals = 2;
+              }
+            }
+        }
+        log << "elephant run=" << run << " raked=" << raked << " meat=" << bool(items.item(meat))
+            << " elephant food=" << bool(items.item(good)) << std::endl;
+        if (!raked || !items.item(good) || bool(items.item(meat)) != (run == 4))
+          return 9;
+        continue;
+      }
       int peak = 0, repeats = 0, collisions = 0, mixed = 0, tick = 0;
       std::set<int> workers;
       for (; tick < 6000 && (!items.ofKind(ZooItems::Kind::Dung, ex).empty() ||

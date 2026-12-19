@@ -1462,7 +1462,7 @@ int Staff::mayServe(const Member &m, const Fences::Exhibit &ex) const {
     for (const Animals::Member &a : this->animals->members())
       if (a.exhibit == ex.id && !a.boxed && caresFor(m, a.type))
         return 0;
-  if (!dungFor(m, ex.id).empty())
+  if (!cleanupFor(m, ex.id).empty())
     return 0;
   if (ex.tank && ex.purity < static_cast<float>(t.cleanTankThreshold))
     return 0;
@@ -2019,6 +2019,32 @@ bool Staff::cleans(const Member &m, const ZooItems::Item &dung) const {
   return std::find(dirt.begin(), dirt.end(), this->items->dirtType(dung)) != dirt.end();
 }
 
+// addition: consider every resident, even species cared for by other staff.
+// Leave empty exhibits and untyped food alone during moves and loading.
+bool Staff::unusedFood(const Member &m, const ZooItems::Item &item) const {
+  if (!Features::clearUnusedFood || !this->animals || item.kind != ZooItems::Kind::Food ||
+      item.food.empty() || this->typeList[m.type].kind != Kind::Keeper)
+    return false;
+  bool occupied = false;
+  for (const auto &a : this->animals->members()) {
+    if (a.exhibit != item.exhibit)
+      continue;
+    if (this->animals->keeperFoodOf(a.type) == item.food)
+      return false;
+    occupied |= !a.boxed && !a.egg;
+  }
+  return occupied;
+}
+
+std::vector<int> Staff::cleanupFor(const Member &m, int exhibit) const {
+  auto out = dungFor(m, exhibit);
+  if (Features::clearUnusedFood && this->items && this->typeList[m.type].kind == Kind::Keeper)
+    for (int id : this->items->ofKind(ZooItems::Kind::Food, exhibit))
+      if (const auto *it = this->items->item(id); it && unusedFood(m, *it))
+        out.push_back(id);
+  return out;
+}
+
 std::vector<int> Staff::dungFor(const Member &m, int exhibit) const {
   std::vector<int> out;
   if (!this->items)
@@ -2065,7 +2091,7 @@ bool Staff::needsVisit(const Member &m, int exhibit, const Fences &fences) const
                                 this->items->foodIn(exhibit, this->animals->keeperFoodOf(a.type)) <= 0);
       }
     if(ex->show)starving=false;
-    bool poo = !dungFor(m, exhibit).empty(); // (0x49d375: slot 0x324, its cDirt)
+    bool poo = !cleanupFor(m, exhibit).empty(); // (0x49d375: slot 0x324, its cDirt)
     auto last = this->lastVisit.find(exhibit);
     bool due = last == this->lastVisit.end() || this->clock - last->second > kRevisitSeconds;
     // (a tank: its water murky too - under tanks.cfg murkyWaterPurity 60,
@@ -2082,7 +2108,7 @@ bool Staff::needsVisit(const Member &m, int exhibit, const Fences &fences) const
   if (ex->tank)
     return hungry || (ex->water > 0 && ex->purity < kMurkyPurity);
   (void)m;
-  return hungry || !dungFor(m, exhibit).empty();
+  return hungry || !cleanupFor(m, exhibit).empty();
 }
 
 // zoo.exe 0x444827 (animalRateExhibit, when the habitat's +0x2d says to
@@ -2169,7 +2195,7 @@ bool Staff::keeperWork(Member &m, const WorldMap &map, Fences &fences, int finis
             n.hungry += a.hunger >= this->animals->types()[a.type].hungerThreshold && food <= 0 ? 1 : 0;
           }
       if (this->items)
-        n.dung = static_cast<int>(dungFor(m, id).size()); // (0x4a8940: slot 0x324, its cDirt)
+        n.dung = static_cast<int>(cleanupFor(m, id).size()); // (0x4a8940: slot 0x324, its cDirt)
       auto last = this->lastVisit.find(id);
       if (last != this->lastVisit.end())
         n.since = this->clock - last->second;
@@ -2209,7 +2235,7 @@ bool Staff::keeperWork(Member &m, const WorldMap &map, Fences &fences, int finis
       if (pass != 0)
         continue;
       if (headed > 0) {
-        int jobs = static_cast<int>(dungFor(m, ex).size());
+        int jobs = static_cast<int>(cleanupFor(m, ex).size());
         bool feed = false;
         if (this->animals)
           for (const auto &a : this->animals->members())
@@ -2623,7 +2649,7 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
       if (this->animals)
         for (const Animals::Member &a : this->animals->members())
           heal = heal || (a.exhibit == m.visit && !a.boxed && this->animals->needsHealing(a));
-      bool dung = !dungFor(m, m.visit).empty();
+      bool dung = !cleanupFor(m, m.visit).empty();
       ZT_STEP("0x42400a", "At the surface: work under the water? (heal, food, dung, murky water)",
               {"to heal", heal ? 1 : 0}, {"needs food", hungry ? 1 : 0}, {"dung", dung ? 1 : 0},
               {"purity", ex->purity}, {"murky", murky ? 1 : 0});
@@ -2956,7 +2982,7 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
     m.jobItem = -1;
     float best = 1e9f;
     // (keeperPickDung 0x4a2ab8: only the dirt its cDirt lists, slot 0x324)
-    for (int id : dungFor(m, m.visit)) {
+    for (int id : cleanupFor(m, m.visit)) {
       if (claimed(4, 5, id))
         continue;
       const ZooItems::Item *it = this->items->item(id);
@@ -3045,10 +3071,17 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
     }
     return;
   case 5: // raked
-    ZT_STEP("", "Rakes up a dung pile", {"pile", m.jobItem});
-    if (const ZooItems::Item *it = this->items->item(m.jobItem))
-      this->dungRecycled(it->x, it->y);
-    this->items->remove(m.jobItem);
+    // addition: a resident may have arrived during the walk or animation.
+    if (const auto *it = this->items->item(m.jobItem); it && it->exhibit == m.visit) {
+      if (it->kind == ZooItems::Kind::Dung) {
+        ZT_STEP("", "Rakes up a dung pile", {"pile", m.jobItem});
+        this->dungRecycled(it->x, it->y);
+        this->items->remove(m.jobItem);
+      } else if (unusedFood(m, *it)) {
+        ZT_STEP("", "Clears unused food", {"pile", m.jobItem});
+        this->items->remove(m.jobItem);
+      }
+    }
     m.jobItem = -1;
     m.phase = 3;
     visitStep(m, map, fences);

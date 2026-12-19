@@ -5199,7 +5199,25 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       if (grid->selectedIcon() != male || g_hud->animalToolFile(sex) != file || sex)
         return 4;
     }
-    return 0;
+    auto &animals = world->getAnimals();
+    const int lion = animals.typeOfFile("animals/lion.ai");
+    for (bool female : {false, true}) {
+      int id = animals.adopt(lion, female, female ? 26.5f : 22.5f, 24.5f,
+                             world->getMap(), world->getFences(), true);
+      if (id < 0)
+        return 5;
+      const auto *m = animals.member(id);
+      const auto &path = animals.types()[m->type].listIcon(m->female);
+      log << "list female=" << female << " icon=" << path << std::endl;
+      if (path.find(female ? "lsflion" : "lsmlion") == std::string::npos || !rm->getAnimation(path))
+        return 6;
+    }
+    g_hud->showPanel(16, "");
+    std::vector<Input> none;
+    g_hud->handleInputs(none);
+    auto *list = dynamic_cast<UiListBox *>(g_hud->getElementById(3805));
+    log << "animal rows=" << (list ? list->getItemCount() : 0) << std::endl;
+    return list && list->getItemCount() == 2 ? 0 : 7;
   }
   // ours: exercise the actual scheduler, gate, pathfinding and animation steps.
   if (std::getenv("ZT_PARALLEL_KEEPER_CHECKS")) {

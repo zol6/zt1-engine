@@ -5479,7 +5479,7 @@ void UiGameScreen::refreshLists() {
           list, ids, this->listedAnimals, this->litAnimal, this->animals->selected,
           [this](int id) {
             const Animals::Member *m = this->animals->member(id);
-            return std::make_pair(m->name, this->animals->types()[m->type].listImage);
+            return std::make_pair(m->name, this->animals->types()[m->type].listIcon(m->female));
           },
           // (its cListImageName as art: Marine Mania's - the porpoise's
           // lsporpoi, 37 x 14 - came out a few pixels wide from the raw
@@ -5487,7 +5487,7 @@ void UiGameScreen::refreshLists() {
           // the middle have it)
           [this](int id) -> Animation * {
             const Animals::Member *m = this->animals->member(id);
-            const std::string &path = this->animals->types()[m->type].listImage;
+            const std::string &path = this->animals->types()[m->type].listIcon(m->female);
             return path.empty() || !this->resource_manager->hasResource(path + ".ani")
                        ? nullptr
                        : this->resource_manager->getAnimation(path);
@@ -6885,7 +6885,7 @@ void UiGameScreen::refreshExhibits() {
       animalList->clear();
       for (int aid : in) {
         const Animals::Member *m = this->animals->member(aid);
-        animalList->addItem(m->name, "", this->animals->types()[m->type].listImage);
+        animalList->addItem(m->name, "", this->animals->types()[m->type].listIcon(m->female));
       }
       this->listedExhibitAnimals = in;
       this->litExhibitAnimal = lit;

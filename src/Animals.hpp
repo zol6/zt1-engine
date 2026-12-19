@@ -262,7 +262,8 @@ public:
     // In a tank: [AmbientAnimsUnderwater] / [AmbientAnimsSurface], by where
     // it swims
     std::vector<Ambient> ambientUnder, ambientSurface;
-    std::string listImage;
+    std::string listImage, femaleListImage;
+    const std::string &listIcon(bool female) const;
   };
   // The original's tasks (unitMakeTask's numbered classes; Guests.hpp lists
   // the guests'). Every one shares the base task (class table 0x6323c4):

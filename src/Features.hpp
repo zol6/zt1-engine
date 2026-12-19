@@ -82,7 +82,7 @@ inline std::vector<Switch> &all() {
       {"parallelkeepers", "assigned zookeepers share work and rake once per pile", &parallelKeepers},
       {"extrafunding", "allow Advanced and Premium research funding", &extraFunding},
       {"clearunusedfood", "keepers remove food no resident eats", &clearUnusedFood},
-      {"sexicons", "show sex-specific animal adoption icons", &sexIcons},
+      {"sexicons", "show sex-specific animal icons in adoption and animal lists", &sexIcons},
       {"staffpaths", "staff take paths and idle on them (off: wander open ground)", &staffPaths},
       {"smoothroutes", "routes straightened where the way is clear (off: tile by tile)", &smoothRoutes},
       {"maptooltips", "tool hints shown over the map (off: only on buttons)", &mapTooltips},

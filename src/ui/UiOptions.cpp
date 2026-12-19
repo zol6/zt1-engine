@@ -364,7 +364,7 @@ std::string extraAbout(const Features::Switch &f) {
       {"parallelkeepers", "Assigned zookeepers share tasks. One rake per pile."},
       {"extrafunding", "Pay 2x or 4x for faster research and conservation."},
       {"clearunusedfood", "Keepers remove food no animal in the exhibit eats."},
-      {"sexicons", "Show male or female artwork when adopting animals."},
+      {"sexicons", "Show male or female icons in adoption and animal lists."},
       {"staffpaths", "Staff walk the paths and wait on them. Off: they roam open ground."},
       {"smoothroutes", "Walkers take straight lines where the way is clear. Off: tile by tile."},
       {"maptooltips", "Tool hints over the map, not just on buttons."},

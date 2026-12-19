@@ -182,6 +182,11 @@ bool Animals::parseLine(const std::string &text, Step &out) { return parseStep(t
 // ----------------------------------------------------------------------------
 // Types
 // ----------------------------------------------------------------------------
+// addition: lists follow each individual, independent of the adoption buttons.
+const std::string &Animals::Type::listIcon(bool female) const {
+  return Features::sexIcons && female && !femaleListImage.empty() ? femaleListImage : listImage;
+}
+
 void Animals::loadTypes(ResourceManager *rm) {
   this->rm = rm;
   if (!this->typeList.empty() || !rm)
@@ -480,6 +485,11 @@ void Animals::loadTypes(ResourceManager *rm) {
       t.sounds[lower(kv.first)] = {file, atten};
     }
     t.listImage = lower(ai->get("m/characteristics/strings", "clistimagename"));
+    if (t.listImage.empty())
+      t.listImage = lower(ai->get("characteristics/strings", "clistimagename"));
+    const auto femaleImage = lower(ai->get("f/characteristics/strings", "clistimagename"));
+    if (!femaleImage.empty() && rm->hasResource(femaleImage + ".ani"))
+      t.femaleListImage = femaleImage;
     // Its animations, per subtype: "walk = walk" (<AnimPath>/walk/walk) or
     // a whole path; a subtype without its own list uses the male's names
     // with its own art

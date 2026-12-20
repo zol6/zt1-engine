@@ -3237,7 +3237,7 @@ void Staff::gatherFollowers(Member &m) {
 }
 
 // Dung taken away: paid for (Recycling) if there's a compost anywhere, and
-// the nearest compost's takings (its Building Information) up its price
+// the nearest compost records the recycling amount without counting guests
 // zoo.exe 0x4a2c98 (Recycling: cZooDooRecyclingAmount a pile with a compost)
 void Staff::dungRecycled(float x, float y) {
   if (!this->objects)
@@ -3255,9 +3255,8 @@ void Staff::dungRecycled(float x, float y) {
   }
   if (!nearest)
     return;
-  nearest->income += std::max(0.0f, nearest->price);
-  nearest->visitorsNow++;
-  nearest->visitorsTotal++;
+  // Account for the same benefit on the building and in the zoo ledger.
+  nearest->income += Original::economy().zooDooRecycling;
   this->recycling += Original::economy().zooDooRecycling; // economy.cfg cZooDooRecyclingAmount
 }
 

@@ -772,7 +772,8 @@ const Guests::BuildingInfo &Guests::infoOf(const std::string &file) const {
       // (no cDefaultCost: economy.cfg's cBuildingUseCostDefault - the type's
       // default before its .ai is read, ZTBuildingType::setDefaults 0x4c042c)
       b.price = price.empty() ? Original::economy().buildingUseCostDefault : static_cast<float>(std::atof(price.c_str()));
-      b.commerce = ai->getInt(ints, "ccommerce", 0) == 1;
+      // Compost income comes from recycling, never from a guest.
+      b.commerce = file != "scenery/building/compost.ai" && ai->getInt(ints, "ccommerce", 0) == 1;
       b.priceFactor = factor.empty() ? 1.0f : static_cast<float>(std::atof(factor.c_str()));
       b.useSound = lower(ai->get("usesound", "name"));
       b.useAtten = ai->getInt("usesound", "attenuation", 0);

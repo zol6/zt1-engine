@@ -5286,6 +5286,12 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       a->health = run == 1 ? 1 : animals.types()[species].maxHits;
       a->hunger = run == 1 ? 100 : 0;
       int good = -1;
+      if (run == 0) {
+        if (!world->objectsMutable().add("scenery/building/compost.ai", 6, 6, 0))
+          return 10;
+        world->objectsMutable().all().back().price = 2;
+        staff.takeRecycling();
+      }
       if (run != 1)
         good = items.addFood(ex, 22.5f, 22.5f, 1, animals.keeperFoodOf(species));
       for (int k = 0; run < 3 && k < 12; ++k)
@@ -5345,6 +5351,13 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
         collisions += feeders > 1;
         peak = std::max(peak, int(piles.size()));
         mixed += feeders && !patients.empty() && !piles.empty();
+      }
+      if (run == 0) {
+        const auto &plant = world->objectsMutable().all().back();
+        const double paid = staff.takeRecycling();
+        log << "recycling=" << paid << " income=" << plant.income << " guests=" << plant.visitorsTotal << std::endl;
+        if (paid != 12 * Original::economy().zooDooRecycling || plant.income != paid || plant.visitorsTotal)
+          return 11;
       }
       log << "run=" << run << " peak=" << peak << " workers=" << workers.size() << " plays=" << repeats
           << " collisions=" << collisions << " mixed=" << mixed << " seconds=" << tick * 0.05
@@ -6644,7 +6657,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       g_hud->setPanelOpen(paid ? 21 : 20, false);
     };
     auto &objects = world->objectsMutable();
-    for (std::string type : {"bathroom", "fbatroom", "bgrstnd"}) {
+    for (std::string type : {"bathroom", "fbatroom", "compost", "bgrstnd"}) {
       if (!objects.add("scenery/building/" + type + ".ai", 30, 30, 0))
         return 1;
       auto &o = objects.all().back();

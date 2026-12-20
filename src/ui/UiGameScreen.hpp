@@ -709,6 +709,14 @@ private:
   std::function<void(AnimalRequest, int)> animalRequest;
   UiLayout *animalPanel = nullptr;
   int shownAnimal = -1;
+  // addition: the fourth animal tab keeps only transient view state.
+  bool familyOpen = false;
+  int familyTop = 0, familyMax = 0;
+  SDL_Rect familyTab{}, familyBody{};
+  std::vector<std::pair<SDL_Rect, int>> familyLinks;
+  void drawFamily(SDL_Renderer *renderer, SDL_Rect panel);
+  void familyInput(std::vector<Input> &inputs);
+  void openFamily();
   Guests *guests = nullptr;
   std::function<std::string(int)> animalName;
   int shownGuest = -1;

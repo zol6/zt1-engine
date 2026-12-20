@@ -65,6 +65,7 @@ static std::string extrasLabel(const std::string &name) {
       {"extrafunding", "Extra funding levels"},
       {"clearunusedfood", "Clear unused food"},
       {"sexicons", "Animal sex icons"},
+      {"familytree", "Family Tree"},
       {"staffpaths", "Staff on paths"},  {"smoothroutes", "Smooth walking"},
       {"maptooltips", "Map hints"},      {"elevatedpaths", "Raised paths"},
       {"pathmodes", "Path modes"},       {"hotkeys", "Extra hotkeys"},   {"wheelzoom", "Wheel zoom"},
@@ -3283,6 +3284,8 @@ void UiGameScreen::draw(SDL_Renderer *renderer, SDL_Rect *layout_rect) {
     SDL_Rect r = e.rect;
     e.layout->setAnchorRect(this->anchorRect(e, layout_rect));
     e.layout->draw(renderer, &r);
+    if (e.id == 6)
+      drawFamily(renderer, r);
     // (its lock, at the title bar's left end)
     e.lockRect = {0, 0, 0, 0};
     if (this->lockable(e))
@@ -3329,6 +3332,8 @@ std::string UiGameScreen::tooltipText() const {
   if (this->dialog.layout || this->mouseX < 0)
     return "";
   SDL_Point p = {this->mouseX, this->mouseY};
+  if (Features::familyTree && isPanelOpen(6) && SDL_PointInRect(&p, &familyTab))
+    return "Family Tree";
   bool speedCovered = false;
   for (const Entry &e : this->entries)
     if (e.panel && e.open && SDL_PointInRect(&p,&e.rect)) speedCovered = true;
@@ -3686,6 +3691,7 @@ UiAction UiGameScreen::handleInputs(std::vector<Input> &inputs) {
     return UiAction::NONE;
   }
 
+  familyInput(inputs);
   // addition: consume the speed control's pointer events before native HUD
   // controls, dragging and map placement see them. Release remains captured
   // outside the button, so a press cannot finish as a placement or another click.
@@ -6311,7 +6317,192 @@ void UiGameScreen::refreshGuest() {
     }
 }
 
+// addition: reuse the existing animal panel and its radio buttons. With
+// no original button selected syncTabs hides all three original pages.
+void UiGameScreen::openFamily() {
+  for (int id : {3162, 3164, 3165})
+    if (auto *b = dynamic_cast<UiButton *>(animalPanel->getElementById(id)))
+      b->setToggledOn(false);
+  animalPanel->syncTabs();
+  familyOpen = true;
+  familyTop = 0;
+  familyLinks.clear();
+}
+
+void UiGameScreen::familyInput(std::vector<Input> &inputs) {
+  if (!Features::familyTree || !animalPanel || !animals || !isPanelOpen(6))
+    return;
+  for (auto &in : inputs) {
+    if (in.type != InputType::POSITIONED || dragId >= 0)
+      continue;
+    auto front = std::find_if(entries.rbegin(), entries.rend(), [&](const Entry &e) {
+      return e.open && e.panel && SDL_PointInRect(&in.position, &e.rect);
+    });
+    if (front == entries.rend() || front->id != 6)
+      continue;
+    const bool tab = SDL_PointInRect(&in.position, &familyTab);
+    if (!tab && !(familyOpen && SDL_PointInRect(&in.position, &familyBody)))
+      continue;
+    int target = -1;
+    if (in.event == InputEvent::LEFT_CLICK) {
+      if (tab)
+        openFamily();
+      else
+        for (auto &[rect, id] : familyLinks)
+          if (SDL_PointInRect(&in.position, &rect)) {
+            target = id;
+            break;
+          }
+      if ((tab || target >= 0) && UiButton::clickSound)
+        UiButton::clickSound();
+    }
+    if (in.event == InputEvent::SCROLL_UP || target == -2)
+      familyTop = std::max(0, familyTop - 1);
+    if (in.event == InputEvent::SCROLL_DOWN || target == -3)
+      familyTop = std::min(familyMax, familyTop + 1);
+    if (target >= 0 && animals->member(target)) {
+      bulldozerOff();
+      showAnimal(target);
+      openFamily();
+      if (animalRequest)
+        animalRequest(AnimalRequest::Select, target);
+    }
+    in.type = InputType::NONE;
+    in.event = InputEvent::NONE;
+  }
+}
+
+void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
+  const auto *m = animals ? animals->member(shownAnimal) : nullptr;
+  if (!Features::familyTree || !m)
+    return;
+  const SDL_Point mouse{mouseX, mouseY};
+  const SDL_Color dark{47, 54, 27, 255}, edge{103, 91, 48, 255}, cream{251, 242, 188, 255};
+  auto fill = [&](SDL_Rect r, SDL_Color c) {
+    if (!RenderSettings::drawsUiArt()) return;
+    SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
+    ZT_RenderFillRect(renderer, &r);
+  };
+  auto label = [&](SDL_Rect r, const std::string &text, SDL_Color c) {
+    if (!RenderSettings::drawsUiText() || text.empty()) return;
+    auto *tex = resource_manager->getStringTexture(renderer, 7002, text, c, 7003, false);
+    if (!tex) return;
+    int w = 0, h = 0;
+    resource_manager->getTextSize(tex, &w, &h);
+    if (w <= 0 || h <= 0) return;
+    float scale = std::min({1.f, float(r.w) / w, float(r.h) / h});
+    int height = std::max(1, int(h * scale));
+    SDL_Rect dest{r.x, r.y + (r.h-height)/2, int(w*scale), height};
+    ZT_RenderCopy(renderer, tex, nullptr, &dest);
+  };
+  familyTab = {panel.x+197, panel.y+188, 24, 21};
+  const int tx = familyTab.x, ty = familyTab.y;
+  fill({tx,ty+2,24,17}, dark);
+  fill({tx+2,ty,20,21}, dark);
+  fill({tx+1,ty+2,22,17}, familyOpen || SDL_PointInRect(&mouse,&familyTab) ? cream : SDL_Color{195,178,99,255});
+  fill({tx+3,ty+1,18,19}, familyOpen || SDL_PointInRect(&mouse,&familyTab) ? cream : SDL_Color{195,178,99,255});
+  // A small pedigree linking two parents to a child.
+  fill({tx+6,ty+6,2,5},dark);
+  fill({tx+16,ty+6,2,5},dark);
+  fill({tx+6,ty+10,12,2},dark);
+  fill({tx+11,ty+11,2,5},dark);
+  for (auto [x,y] : {std::pair{4,3}, {14,3}, {9,13}}) {
+    fill({tx+x,ty+y,6,5},dark);
+    fill({tx+x+1,ty+y+1,4,3},SDL_Color{102,157,72,255});
+  }
+  if (!familyOpen) return;
+
+  // Longest known ancestral chain. A missing record is never guessed from
+  // a current mate. Guard against cycles in imported data.
+  std::map<int,int> depth;
+  std::set<int> visiting;
+  std::function<int(int)> generation = [&](int id) -> int {
+    if (id < 0 || visiting.count(id)) return 0;
+    if (depth.count(id)) return depth.at(id);
+    const auto *a = animals->member(id);
+    if (!a) return 0;
+    visiting.insert(id);
+    const int n = 1 + std::max(generation(a->mother), generation(a->father));
+    visiting.erase(id);
+    return depth[id] = n;
+  };
+  struct Row { std::string role; int id; };
+  std::vector<Row> rows{{"Father",m->father}, {"Mother",m->mother}, {"Mate",m->mate}};
+  std::vector<int> children, siblings;
+  for (const auto &a : animals->members()) {
+    if (a.id == m->id) continue;
+    if (a.mother == m->id || a.father == m->id) children.push_back(a.id);
+    if ((m->mother >= 0 && m->mother == a.mother) || (m->father >= 0 && m->father == a.father))
+      siblings.push_back(a.id);
+  }
+  auto group = [&](std::string title, const std::vector<int> &ids) {
+    rows.push_back({title + " (" + std::to_string(ids.size()) + ")", -2});
+    for (int id : ids) rows.push_back({"", id});
+  };
+  group("Offspring", children);
+  group("Siblings", siblings);
+  familyLinks.clear();
+  familyBody = {panel.x+18, panel.y+85, 176, 121};
+  const int x = familyBody.x, y = familyBody.y;
+  fill(familyBody, edge);
+  fill({x+1,y+1,174,119}, cream);
+  fill({x+2,y+2,172,17}, dark);
+  label({x+7,y+2,78,17},"Family Tree",cream);
+  label({x+86,y+2,84,17},"Generation " + std::to_string(generation(m->id)),cream);
+  constexpr int visible = 5;
+  familyMax = std::max(0, int(rows.size()) - visible);
+  familyTop = std::clamp(familyTop, 0, familyMax);
+  const int width = familyMax ? 155 : 172;
+  for (int i=0; i<visible && familyTop+i<int(rows.size()); ++i) {
+    const auto &row = rows[familyTop+i];
+    SDL_Rect line{x+2,y+20+i*20,width,19};
+    const int top = line.y;
+    if (row.id == -2) {
+      fill(line,{209,197,135,255});
+      label({x+6,top,width-6,19},row.role,dark);
+      continue;
+    }
+    const auto *a = row.id >= 0 ? animals->member(row.id) : nullptr;
+    if (i % 2) fill(line,{244,232,174,255});
+    if (a) {
+      familyLinks.emplace_back(line,a->id);
+      if (SDL_PointInRect(&mouse,&line)) fill(line,{246,206,96,255});
+    }
+    label({x+6,top,46,19},row.role,edge);
+    int left = x + (row.role.empty() ? 7 : 53);
+    if (!a) {
+      label({left,top,96,19},row.role == "Mate" && row.id < 0 ? "None" : "Unknown",edge);
+      continue;
+    }
+    const auto &path = animals->types()[a->type].listIcon(a->female);
+    if (RenderSettings::drawsUiArt() && !path.empty())
+      if (auto *icon = resource_manager->sharedAnimation(path)) {
+        int w=0,h=0;
+        icon->queryTexture(CompassDirection::N,&w,&h);
+        const float k=std::min({1.f,22.f/std::max(w,1),16.f/std::max(h,1)});
+        SDL_Rect dest{left+(22-int(w*k))/2,top+(19-int(h*k))/2,int(w*k),int(h*k)};
+        icon->draw(renderer,&dest,CompassDirection::N);
+      }
+    label({left+24,top,12,19},a->female ? "F" : "M",a->female ? SDL_Color{145,53,61,255} : SDL_Color{33,79,119,255});
+    label({left+38,top,x+width-left-38,19},a->name,dark);
+  }
+  if (familyMax) {
+    const int sx = x+159;
+    fill({sx,y+20,15,99},{206,190,124,255});
+    const int h = 65*visible/int(rows.size());
+    fill({sx+3,y+37+(65-h)*familyTop/familyMax,9,std::max(2,h)},edge);
+    for (int dir : {0,1}) {
+      SDL_Rect r{sx,y+20+dir*83,15,16};
+      familyLinks.emplace_back(r,-2-dir);
+      fill(r,SDL_PointInRect(&mouse,&r) ? dark : edge);
+      for (int n=0;n<5;++n)
+        fill({sx+7-n,r.y+(dir ? 10-n : 5+n),1+2*n,1},cream);
+    }
+  }
+}
+
 void UiGameScreen::showAnimal(int id) {
+  familyOpen = false;
   if (!this->animalPanel || !this->animals || !this->animals->member(id))
     return;
   this->openInfo(6);
@@ -6353,6 +6544,16 @@ int UiGameScreen::animalBarBand(int elementId) const {
 }
 
 void UiGameScreen::refreshAnimal() {
+  if (familyOpen && animalPanel) {
+    if (!Features::familyTree || !isPanelOpen(6)) {
+      familyOpen = false;
+      if (auto *b = dynamic_cast<UiButton *>(animalPanel->getElementById(3162))) b->choose();
+      animalPanel->syncTabs();
+    }
+    for (int id : {3162,3164,3165})
+      if (auto *b = dynamic_cast<UiButton *>(animalPanel->getElementById(id)); b && b->isToggledOn())
+        familyOpen = false;
+  }
   if (!this->animals)
     return;
   UiLayout *z = this->animalPanel;

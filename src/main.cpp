@@ -6624,13 +6624,70 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
         SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ARGB8888);
     if (s && ZT_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888,
                                   s->pixels, s->pitch) == 0)
-      if (std::getenv("ZT_HUD_CLOCK_CHECKS") || std::getenv("ZT_SPEED_HUD_CHECKS")) IMG_SavePNG(s, (outDir + "/" + name + ".png").c_str());
+      if (std::getenv("ZT_FAMILY_CHECKS") || std::getenv("ZT_HUD_CLOCK_CHECKS") || std::getenv("ZT_SPEED_HUD_CHECKS")) IMG_SavePNG(s, (outDir + "/" + name + ".png").c_str());
       else SDL_SaveBMP(s, (outDir + "/" + name + ".bmp").c_str());
     if (s)
       SDL_DestroySurface(s);
     SDL_RenderPresent(renderer);
     note(name);
   };
+  if (std::getenv("ZT_FAMILY_CHECKS")) {
+    std::ofstream log(outDir + "/family.txt");
+    auto &a = world->getAnimals();
+    const int lion = a.typeOfFile("animals/lion.ai");
+    auto add = [&](std::string name, bool female, int father, int mother) {
+      int id = a.adopt(lion, female, 22.5f + a.members().size(), 21.5f, world->getMap(), world->getFences(), true);
+      if (auto *m = a.member(id)) {
+        m->name = name;
+        m->mother = mother;
+        m->father = father;
+      }
+      return id;
+    };
+    int dad=add("Mufasa",false,-1,-1), mum=add("Sarabi",true,-1,-1);
+    int son=add("Simba",false,dad,mum), mate=add("Nala",true,-1,-1);
+    int child=add("Kiara",true,son,mate), sib=add("Zira",true,dad,mum);
+    if (std::min({dad,mum,son,mate,child,sib}) < 0) return 1;
+    a.member(son)->mate=mate;
+    a.member(mate)->mate=son;
+    g_hud->showAnimal(son);
+    capture("status");
+    auto panel = g_hud->getElementById(3101)->getLastRect();
+    auto input = [&](int x, int y, InputEvent ev = InputEvent::LEFT_CLICK) {
+      Input in{};
+      in.type=InputType::POSITIONED;
+      in.event=ev;
+      in.position={panel.x+x,panel.y+y};
+      in.x=in.position.x;
+      in.y=in.position.y;
+      std::vector<Input> events{in};
+      g_hud->handleInputs(events);
+    };
+    log << "panel " << panel.x << "," << panel.y << " " << panel.w << "x" << panel.h << std::endl;
+    input(207,198);
+    capture("family");
+    input(88,134,InputEvent::SCROLL_DOWN);
+    input(88,134,InputEvent::SCROLL_DOWN);
+    capture("scroll");
+    input(85,194);
+    log << "sibling " << g_hud->shownAnimalId() << " expected " << sib << std::endl;
+    if (g_hud->shownAnimalId()!=sib) return 2;
+    capture("sibling");
+    input(84,114);
+    if (g_hud->shownAnimalId()!=dad) return 3;
+    capture("father");
+    input(80,194);
+    if (g_hud->shownAnimalId()!=son) return 4;
+    capture("son");
+    input(80,194);
+    if (g_hud->shownAnimalId()!=child) return 5;
+    capture("child");
+    input(207,104);
+    capture("status_again");
+    auto *tab=dynamic_cast<UiButton *>(g_hud->getElementById(3162));
+    log << "status " << (tab && tab->isToggledOn()) << std::endl;
+    return tab && tab->isToggledOn() ? 0 : 6;
+  }
   // ours: a saved numeric use cost alone must not expose admission controls.
   if (std::getenv("ZT_RESTROOM_CHECKS")) {
     std::ofstream report(outDir + "/panels.txt");

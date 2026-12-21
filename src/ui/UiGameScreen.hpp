@@ -218,6 +218,8 @@ public:
   // (a question, Yes / No)
   void askName(const std::string &prompt, const std::string &initial,
                std::function<void(const std::string &)> done);
+  void askName(const std::string &prompt, std::function<std::string()> suggest,
+               std::function<void(const std::string &)> done);
   void askConfirm(const std::string &message, std::function<void()> yes);
   // A scenario popup (confirmm.lyt, 45200: its picture, the text, OK) - an
   // award's, a donation's

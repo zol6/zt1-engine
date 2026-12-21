@@ -67,6 +67,7 @@ static std::string extrasLabel(const std::string &name) {
       {"sexicons", "Animal sex icons"},
       {"familytree", "Family Tree"},
       {"fenceterrain", "Terrain at fences"},
+      {"livenumbering", "Automatic numbering"},
       {"staffpaths", "Staff on paths"},  {"smoothroutes", "Smooth walking"},
       {"maptooltips", "Map hints"},      {"elevatedpaths", "Raised paths"},
       {"pathmodes", "Path modes"},       {"hotkeys", "Extra hotkeys"},   {"wheelzoom", "Wheel zoom"},
@@ -4043,8 +4044,13 @@ void UiGameScreen::closeDialog() {
 
 void UiGameScreen::askName(const std::string &prompt, const std::string &initial,
                            std::function<void(const std::string &)> done) {
+  askName(prompt, [initial] { return initial; }, done);
+}
+
+void UiGameScreen::askName(const std::string &prompt, std::function<std::string()> suggest,
+                           std::function<void(const std::string &)> done) {
   if (this->dialog.layout) {
-    this->dialogQueue.push_back([=] { this->askName(prompt, initial, done); });
+    this->dialogQueue.push_back([this, prompt, suggest, done] { this->askName(prompt, suggest, done); });
     return;
   }
   IniReader *ini = this->resource_manager->getIniReader("ui/newname.lyt");
@@ -4052,6 +4058,7 @@ void UiGameScreen::askName(const std::string &prompt, const std::string &initial
     return;
   this->dialog.layout = new UiLayout(ini, this->resource_manager);
   this->dialog.textId = 45308;
+  const auto initial = suggest();
   this->dialog.typed = initial;
   this->dialog.done = done;
   UiLayout *d = this->dialog.layout;

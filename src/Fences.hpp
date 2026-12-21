@@ -398,7 +398,7 @@ public:
   // loaded (worldLoad reads it, then sets 1) and by a scenario's
   // resethabitats=, so the first exhibit made in a loaded zoo is "Exhibit 1"
   // whatever it has already
-  int nextExhibitNumber() { return this->nameCounter++; }
+  std::string nextExhibitName(const std::string &label);
   // zoo.exe 0x4ca4fa (a scenario's resetfences=): every fence and tank wall
   // piece made new (fenceStartCondition 0x5b391c: its cLife back, its own
   // decay time drawn again)

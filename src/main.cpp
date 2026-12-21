@@ -1070,7 +1070,7 @@ static void handleToolResult(const World::ToolResult &r, ResourceManager *rm) {
       const Fences::Exhibit *ex = g_world->getFences().exhibit(id);
       if (!ex)
         continue;
-      // "Exhibit 1", "Tank 2": the habitat manager's counter, 1 again since
+      // With automatic numbering off, the original counter starts at 1 since
       // the zoo was loaded (zoo.exe habitatDefaultName 0x44df34, counter
       // 0x44e9f9; the name asked, habitatNameAsk 0x44e43e). measured 11-23,
       // the Lab's Play original, Tutorial 2: its first exhibit is "Exhibit
@@ -1079,9 +1079,11 @@ static void handleToolResult(const World::ToolResult &r, ResourceManager *rm) {
       // habitatDefaultName picks 0x1840 / 0x1841 / 0x1842. measured 11-25,
       // the Lab's Play original, Marine Mania tutorial 2: "Show Tank 1";
       // ours offered "Tank 1")
-      std::string initial = rm->getString(!ex->tank ? 6208 : ex->show ? 6210 : 6209) + " " +
-                            std::to_string(g_world->getFences().nextExhibitNumber());
-      g_hud->askName(rm->getString(158), initial, [id](const std::string &name) {
+      // Resolve queued suggestions after the previous player edit was committed.
+      const auto label = rm->getString(!ex->tank ? 6208 : ex->show ? 6210 : 6209);
+      g_hud->askName(rm->getString(158), [label] {
+        return g_world->getFences().nextExhibitName(label);
+      }, [id](const std::string &name) {
         std::string n = name;
         if (n.empty())
           if (const Fences::Exhibit *e = g_world->getFences().exhibit(id))
@@ -5161,6 +5163,98 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  if (std::getenv("ZT_NUMBERING_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream log(outDir + "/names.txt");
+    Features::liveNumbering = true;
+    if (!world->loadBlank(56,56)) return 1;
+    createHud(rm, world, 100000);
+    auto &map = world->getMap();
+    auto &f = world->getFences();
+    auto &a = world->getAnimals();
+    const int fence = f.typeIndex("chainlnk");
+    if (fence < 0) return 2;
+    for (int x : {12,22,32})
+      for (int i = 0; i < 6; ++i)
+        for (int offset : {0,6}) {
+          f.place({true,x+i,16+offset},fence,1,map);
+          f.place({false,x+offset,16+i},fence,1,map);
+        }
+    auto ids = f.updateExhibits(map,1,0,1);
+    if (ids.size() != 3) return 3;
+    const auto label = rm->getString(6208);
+    f.finishExhibit(ids[0],label+" 5",map);
+    World::ToolResult result;
+    result.newExhibits = {ids[1],ids[2]};
+    handleToolResult(result,rm);
+    auto enter = [&](std::string value) {
+      Input key{};
+      key.type = InputType::BUTTON;
+      key.event = value.empty() ? InputEvent::KEY_DOWN : InputEvent::TEXT_INPUT;
+      key.key = value.empty() ? SDLK_RETURN : 0;
+      SDL_strlcpy(key.text,value.c_str(),sizeof(key.text));
+      std::vector<Input> inputs{key};
+      g_hud->handleInputs(inputs);
+    };
+    enter("exhibit 9");
+    enter("");
+    enter("");
+    log << f.exhibit(ids[1])->name << " then " << f.exhibit(ids[2])->name << std::endl;
+    if (f.exhibit(ids[2])->name != label+" 10") return 4;
+    const auto tile = *f.exhibit(ids[2])->tiles.begin();
+    f.remove({true,tile.first,tile.second},map);
+    f.updateExhibits(map,1,0,1);
+    if (f.exhibit(ids[2]) || f.nextExhibitName(label) != label+" 10") return 5;
+    f.exhibit(ids[1])->name = "Custom 74";
+    if (f.nextExhibitName(label) != label+" 6") return 6;
+    f.exhibit(ids[1])->name = label+" 6";
+    log << "renamed: " << f.nextExhibitName(label) << std::endl;
+    if (f.nextExhibitName(label) != label+" 7") return 7;
+    const int lion = a.typeOfFile("animals/lion.ai"), zebra = a.typeOfFile("animals/zebra.ai");
+    if (lion < 0 || zebra < 0) return 8;
+    auto adopt = [&](int type) {
+      return a.adopt(type,a.members().size()%2,13.5f,18.5f,map,f,true);
+    };
+    auto named = [&](int type,int n) {
+      const auto *animal = a.member(adopt(type));
+      if (animal) log << animal->name << std::endl;
+      return animal && animal->name == a.types()[type].displayName+" "+std::to_string(n);
+    };
+    if (!named(lion,1)) return 9;
+    a.resetNameCounts();
+    if (!named(lion,2) || !named(lion,3) || !named(lion,4) || !named(zebra,1) || !named(lion,5)) return 10;
+    a.remove(a.members().back().id);
+    if (!named(lion,5)) return 11;
+    a.mutableMembers().back().name = "lion 09";
+    const auto path = outDir + "/names.zt1save";
+    if (!SaveGame::save(path,*world,g_sim,*g_hud,"freeform/ff01.scn") ||
+        !SaveGame::load(path,*world,g_sim,*g_hud)) return 12;
+    if (!named(lion,10) || f.nextExhibitName(label) != label+" 7") return 13;
+    for (int i = 0; const ScenarioInfo *info = sm->getScenario(i); ++i) {
+      if (info->scenarioPath != "scenario/scn01a/scn01a.scn") continue;
+      if (!startScenario(rm,*info)) return 14;
+      for (const auto &animal : a.members())
+        if (animal.type == lion) log << "scenario: " << animal.name << std::endl;
+      int bought = -1;
+      for (const auto &ex : f.exhibits()) {
+        if (!ex.named || ex.tank) continue;
+        for (auto [x,y] : ex.tiles) {
+          if (a.canPlace(lion,x+0.5f,y+0.5f,map,f) != Fences::Fit::Ok) continue;
+          bought = a.adopt(lion,false,x+0.5f,y+0.5f,map,f,false);
+          if (bought >= 0) break;
+        }
+        if (bought >= 0) break;
+      }
+      const auto *next = a.member(bought);
+      if (!next) return 15;
+      log << "new: " << next->name << std::endl;
+      if (next->name != a.types()[lion].displayName+" 6") return 18;
+      for (const auto &animal : a.members())
+        if (animal.id != next->id && animal.name == next->name) return 16;
+      return 0;
+    }
+    return 17;
+  }
   if (std::getenv("ZT_FENCE_BLEND_CHECKS")) {
     std::filesystem::create_directories(outDir);
     std::ofstream log(outDir + "/blend.txt");

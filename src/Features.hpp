@@ -22,6 +22,7 @@ inline bool clearUnusedFood = true; // addition: rake food no resident eats
 inline bool sexIcons = true; // addition: show the chosen sex in the adoption grid
 inline bool familyTree = true; // addition: animal relationships
 inline bool fenceTerrain = true; // addition: keep terrain textures on their own side of fences
+inline bool liveNumbering = true; // addition: number names from the current zoo
 inline bool staffPaths = true;    // staff keep to paths, idle on them (off: roam open ground)
 inline bool smoothRoutes = true;  // walkers' routes straightened (off: tile to tile)
 inline bool mapTooltips = true;   // tool hints over the map (off: buttons only)
@@ -87,6 +88,7 @@ inline std::vector<Switch> &all() {
       {"sexicons", "show sex-specific animal icons in adoption and animal lists", &sexIcons},
       {"familytree", "show relatives on the animal panel", &familyTree},
       {"fenceterrain", "stop terrain blending across fences", &fenceTerrain},
+      {"livenumbering", "number animals and exhibits from existing names", &liveNumbering},
       {"staffpaths", "staff take paths and idle on them (off: wander open ground)", &staffPaths},
       {"smoothroutes", "routes straightened where the way is clear (off: tile by tile)", &smoothRoutes},
       {"maptooltips", "tool hints shown over the map (off: only on buttons)", &mapTooltips},

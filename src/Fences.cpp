@@ -3,6 +3,7 @@
 #include "LightingAssets.hpp"
 #include <unordered_map>
 #include "Features.hpp"
+#include "NumberedName.hpp"
 #include "OriginalConstants.hpp"
 #include <random>
 #include "Sound.hpp"
@@ -1383,6 +1384,17 @@ static std::vector<Fences::Edge> boundaryOf(const Fences::Exhibit &ex) {
     }
   }
   return out;
+}
+
+std::string Fences::nextExhibitName(const std::string &label) {
+  const int original = nameCounter++;
+  if (!Features::liveNumbering)
+    return label + " " + std::to_string(original);
+  NumberedName names(label);
+  for (const Exhibit &ex : exhibitList)
+    if (!ex.pocket && ex.named)
+      names.include(ex.name);
+  return label + " " + names.next();
 }
 
 int Fences::finishExhibit(int id, const std::string &name, WorldMap &map) {

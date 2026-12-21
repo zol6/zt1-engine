@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "Features.hpp"
+#include "NumberedName.hpp"
 #include "IniReader.hpp"
 #include "ItemCatalog.hpp"
 #include "LabTrace.hpp"
@@ -1675,8 +1676,18 @@ int Animals::adopt(int type, bool female, float x, float y, const WorldMap &map,
                          (this->tankAt && this->tankAt(x,y)>=0));
   if (this->tankAt && this->tankAt(x, y) >= 0)
     m.swimZ = m.swimTo = this->placementDepth(type,this->tankAt(x,y));
-  m.name = (!t.displayName.empty() ? t.displayName : this->rm ? this->rm->getString(t.nameId) : t.key) + " " +
-           std::to_string(++this->counts[type]);
+  const std::string label = !t.displayName.empty() ? t.displayName : this->rm ? this->rm->getString(t.nameId) : t.key;
+  auto &count = this->counts[type];
+  if (count < INT32_MAX) ++count;
+  if (Features::liveNumbering) {
+    NumberedName names(label, t.key);
+    for (const Member &animal : this->list)
+      if (animal.type == type)
+        names.include(animal.name);
+    m.name = label + " " + names.next();
+  } else {
+    m.name = label + " " + std::to_string(count);
+  }
   // (the default name set through setName 0x4e1d6b - defaultName 0x4e1b58
   // at 0x4e1d54 - so through the rename cheats 0x44940b: only the name
   // table can match a default name; not while a zoo is read in)

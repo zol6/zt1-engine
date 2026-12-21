@@ -2454,6 +2454,7 @@ void UiGameScreen::showTab(int panelId, int buttonId) {
 }
 
 void UiGameScreen::setPanelOpen(int id, bool open) {
+  if(id==16 && !open) {memorialOpen=false;memorialTop=0;}
   // Opening Adopt (3), Objects (4), Build Exhibit (8), Hire Staff (10),
   // Research (15) or Game Options (5) puts the bulldozer away (zoo.exe
   // buya_Panel_show 0x4e3917, buyobj_Panel_show 0x4e49f5, buldhab_Panel_show
@@ -3338,6 +3339,7 @@ void UiGameScreen::draw(SDL_Renderer *renderer, SDL_Rect *layout_rect) {
     e.layout->draw(renderer, &r);
     if (e.id == 6)
       drawFamily(renderer, r);
+    if(e.id==16 && Features::familyTree) drawMemorial(renderer,r);
     // (its lock, at the title bar's left end)
     e.lockRect = {0, 0, 0, 0};
     if (this->lockable(e))
@@ -3755,6 +3757,7 @@ UiAction UiGameScreen::handleInputs(std::vector<Input> &inputs) {
         return play && !play->isHidden() ? UiAction::HUD_PLAY : UiAction::HUD_PAUSE;
       }
   }
+  memorialInput(inputs);
   familyInput(inputs);
   // addition: consume the speed control's pointer events before native HUD
   // controls, dragging and map placement see them. Release remains captured
@@ -6406,6 +6409,84 @@ void UiGameScreen::refreshGuest() {
 
 // addition: reuse the existing animal panel and its radio buttons. With
 // no original button selected syncTabs hides all three original pages.
+void UiGameScreen::memorialInput(std::vector<Input> &inputs) {
+  if (!Features::familyTree || !animals || !isPanelOpen(16)) return;
+  for (auto &in:inputs) {
+    if(in.type!=InputType::POSITIONED || dragId>=0) continue;
+    auto front=std::find_if(entries.rbegin(),entries.rend(),[&](const Entry &e){
+      return e.open && e.panel && SDL_PointInRect(&in.position,&e.rect);
+    });
+    if(front==entries.rend() || front->id!=16) continue;
+    if(SDL_PointInRect(&in.position,&memorialButton)) {
+      if(in.event==InputEvent::LEFT_CLICK) {
+        memorialOpen=!memorialOpen;
+        memorialTop=0;
+        if(UiButton::clickSound) UiButton::clickSound();
+      }
+    } else if(memorialOpen && SDL_PointInRect(&in.position,&memorialBody)) {
+      const bool arrow=in.event==InputEvent::LEFT_CLICK && in.position.x>=memorialBody.x+memorialBody.w-19;
+      if(in.event==InputEvent::SCROLL_UP || (arrow && in.position.y<memorialBody.y+42))
+        memorialTop=std::max(0,memorialTop-1);
+      if(in.event==InputEvent::SCROLL_DOWN || (arrow && in.position.y>=memorialBody.y+memorialBody.h-22))
+        memorialTop=std::min(memorialMax,memorialTop+1);
+    } else continue;
+    in.type=InputType::NONE;
+    in.event=InputEvent::NONE;
+  }
+}
+
+void UiGameScreen::drawMemorial(SDL_Renderer *renderer, SDL_Rect panel) {
+  if(!animals) return;
+  const auto &records=animals->deaths();
+  const SDL_Point mouse{mouseX,mouseY};
+  constexpr SDL_Color dark{30,48,32,255},green{65,91,53,255},cream{255,242,187,255},gold{255,217,104,255};
+  auto fill=[&](SDL_Rect r,SDL_Color c) {
+    if(!RenderSettings::drawsUiArt()) return;
+    SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,255);
+    ZT_RenderFillRect(renderer,&r);
+  };
+  auto text=[&](int x,int y,int width,const std::string &value,SDL_Color colour) {
+    if(!RenderSettings::drawsUiText() || value.empty()) return;
+    auto *tex=resource_manager->getStringTexture(renderer,7002,value,colour,7003,false);
+    int w=0,h=0;
+    if(!tex) return;
+    resource_manager->getTextSize(tex,&w,&h);
+    if(w<=0 || h<=0) return;
+    float s=std::min({1.f,float(width)/w,14.f/h});
+    SDL_Rect dst{x,y-int(h*s)/2,int(w*s),int(h*s)};
+    ZT_RenderCopy(renderer,tex,nullptr,&dst);
+  };
+  int x=panel.x+9,y=panel.y+19;
+  memorialButton={panel.x+104,panel.y+2,78,16};
+  memorialBody={x,y,195,151};
+  fill(memorialButton,SDL_PointInRect(&mouse,&memorialButton)?gold:SDL_Color{174,155,83,255});
+  fill({memorialButton.x+1,memorialButton.y+1,76,14},dark);
+  text(memorialButton.x+5,memorialButton.y+8,68,memorialOpen?"Live animals":"Deceased",cream);
+  if(!memorialOpen) return;
+  fill(memorialBody,dark);
+  fill({x+1,y+1,193,18},green);
+  text(x+6,y+10,180,"Deceased ("+std::to_string(records.size())+")",gold);
+  memorialMax=std::max(0,int(records.size())-4);
+  memorialTop=std::clamp(memorialTop,0,memorialMax);
+  if(records.empty()) text(x+8,y+50,178,"No deaths recorded yet.",cream);
+  for(int n=0;n<4 && n+memorialTop<int(records.size());++n) {
+    const auto &a=records[records.size()-1-memorialTop-n];
+    int row=y+20+32*n;
+    fill({x+2,row,174,31},n%2?SDL_Color{232,221,167,255}:cream);
+    text(x+6,row+8,109,a.name,dark);
+    text(x+119,row+8,54,a.age,dark);
+    text(x+6,row+23,93,a.species+(a.female?" F":" M"),green);
+    text(x+104,row+23,69,a.date,green);
+  }
+  if(memorialMax) {
+    fill({x+178,y+20,16,128},green);
+    text(x+181,y+31,10,"^",gold);
+    text(x+181,y+140,10,"v",gold);
+    const int h=std::max(4,86*4/int(records.size()));
+    fill({x+181,y+41+(86-h)*memorialTop/memorialMax,10,h},cream);
+  }
+}
+
 void UiGameScreen::openFamily() {
   for (int id : {3162, 3164, 3165})
     if (auto *b = dynamic_cast<UiButton *>(animalPanel->getElementById(id)))
@@ -6482,6 +6563,15 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
     SDL_Rect dest{r.x, r.y + (r.h-height)/2, int(w*scale), height};
     ZT_RenderCopy(renderer, tex, nullptr, &dest);
   };
+  // Keep the editable name untouched. Longer names have their own age
+  // readout in the family tab and in the map tooltip.
+  if (!familyOpen && !UiText::isEditing() && RenderSettings::drawsUiText()) {
+    int w=0,h=0;
+    if (auto *name=resource_manager->getStringTexture(renderer,7002,m->name,cream,7003,false)) {
+      resource_manager->getTextSize(name,&w,&h);
+      if(w<70) label({panel.x+150,panel.y+27,61,15},"Age: "+Animals::ageText(*m),cream);
+    }
+  }
   familyTab = {panel.x+196, panel.y+190, 22, 22};
   drawRoundHudButton(familyTab, familyOpen, SDL_PointInRect(&mouse,&familyTab), false, fill);
   const int tx=familyTab.x+11, ty=familyTab.y+11;
@@ -6503,9 +6593,11 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
     if (id < 0 || visiting.count(id)) return 0;
     if (depth.count(id)) return depth.at(id);
     const auto *a = animals->member(id);
-    if (!a) return 0;
+    const auto *past = a ? nullptr : animals->deceased(id);
+    if (!a && !past) return 0;
     visiting.insert(id);
-    const int n = 1 + std::max(generation(a->mother), generation(a->father));
+    const int n = 1 + std::max(generation(a ? a->mother : past->mother),
+                               generation(a ? a->father : past->father));
     visiting.erase(id);
     return depth[id] = n;
   };
@@ -6516,6 +6608,11 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
     if (a.id == m->id) continue;
     if (a.mother == m->id || a.father == m->id) children.push_back(a.id);
     if ((m->mother >= 0 && m->mother == a.mother) || (m->father >= 0 && m->father == a.father))
+      siblings.push_back(a.id);
+  }
+  for (const auto &a : animals->deaths()) {
+    if (a.mother == m->id || a.father == m->id) children.push_back(a.id);
+    if ((m->mother>=0 && m->mother==a.mother) || (m->father>=0 && m->father==a.father))
       siblings.push_back(a.id);
   }
   auto group = [&](std::string title, const std::vector<int> &ids) {
@@ -6530,7 +6627,7 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
   fill(familyBody, edge);
   fill({x+1,y+1,174,119}, cream);
   fill({x+2,y+2,172,17}, dark);
-  label({x+7,y+2,78,17},"Family Tree",cream);
+  label({x+7,y+2,78,17},"Age: "+Animals::ageText(*m),cream);
   label({x+86,y+2,84,17},"Generation " + std::to_string(generation(m->id)),cream);
   constexpr int visible = 5;
   familyMax = std::max(0, int(rows.size()) - visible);
@@ -6554,7 +6651,11 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
     label({x+6,top,46,19},row.role,edge);
     int left = x + (row.role.empty() ? 7 : 53);
     if (!a) {
-      label({left,top,96,19},row.role == "Mate" && row.id < 0 ? "None" : "Unknown",edge);
+      const auto *past=animals->deceased(row.id);
+      if (past)
+        label({left,top,x+width-left,19},past->name+" (died)",{124,66,34,255});
+      else
+        label({left,top,96,19},row.role == "Mate" && row.id < 0 ? "None" : "Unknown",edge);
       continue;
     }
     const auto &path = animals->types()[a->type].listIcon(a->female);

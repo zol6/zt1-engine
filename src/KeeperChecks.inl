@@ -12,6 +12,9 @@
           }
         return out;
       };
+      int estimated=0;
+      for(const auto &a:world->getAnimals().members()) estimated+=a.ageEstimated;
+      log<<"legacy estimated "<<estimated<<" of "<<world->getAnimals().members().size()<<std::endl;
       auto before=counts();
       world->setPaused(false);
       world->edgeScroll=false;
@@ -40,10 +43,16 @@
           state[i.id]={i.exhibit,i.food,i.units,i.full,i.placed};
         return state;
       };
+      std::map<int,std::pair<double,bool>> ages;
+      for(const auto &a:world->getAnimals().members()) ages[a.id]={a.ageSeconds,a.ageEstimated};
       const auto food=snapshot(*world);
       const auto saved=outDir+"/live-roundtrip.zoo";
       if(!gameSave(saved) || !gameLoad(rm,saved)) return 80;
       world=g_world;
+      for(const auto &a:world->getAnimals().members())
+        if(ages.at(a.id)!=std::make_pair(a.ageSeconds,a.ageEstimated)) return 81;
+      if(ages.size()!=world->getAnimals().members().size()) return 82;
+      log<<"age roundtrip OK "<<ages.size()<<std::endl;
       log<<"restocks "<<added<<" overstock "<<over<<" food "<<food.size()<<" roundtrip "<<(food==snapshot(*world))<<std::endl;
       return over || food.empty() || food!=snapshot(*world);
     }

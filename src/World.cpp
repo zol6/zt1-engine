@@ -889,6 +889,7 @@ void World::update(const bool *state, float deltaTime, float inputSeconds) {
         e->animals = animals.countIn(ex.id);
         e->dinosaurs = animals.dinosaursIn(ex.id);
       }
+    animals.setCalendar(date.day,date.month,date.year);
     items.setFoodTime(date.day,date.month,date.year,clock);
     {FrameProfile::Scope profile("staff update");staff.update(deltaTime, worldMap, fences);}
     {FrameProfile::Scope profile("shows update");shows.update(deltaTime);}
@@ -4668,8 +4669,10 @@ void World::mouseMove(int x, int y) {
       if (const Fences::Exhibit *ex = this->fences.exhibit(this->fences.hoverPlatform))
         this->hoverTipText = ex->name;
     } else if (this->animals.hovered >= 0) {
-      if (const Animals::Member *m = this->animals.member(this->animals.hovered))
+      if (const Animals::Member *m = this->animals.member(this->animals.hovered)) {
         this->hoverTipText = m->name;
+        if (Features::familyTree) this->hoverTipText += "  |  Age: " + Animals::ageText(*m);
+      }
     } else if (this->guests.hovered >= 0) {
       if (const Guests::Guest *g = this->guests.guest(this->guests.hovered))
         this->hoverTipText = g->name;

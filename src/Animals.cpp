@@ -629,6 +629,9 @@ bool Animals::isZooAnimal(int type) const {
 
 void Animals::clear() {
   this->list.clear();
+  archive.clear();
+  kills.clear();
+  births.clear();
   this->counts.clear();
   this->nextId = 1;
   this->selected = this->hovered = this->carried = -1;
@@ -1744,6 +1747,30 @@ int Animals::adopt(int type, bool female, float x, float y, const WorldMap &map,
     becomeEgg(m);
   this->list.push_back(m);
   return m.id;
+}
+
+std::string Animals::ageText(const Member &m) {
+  if (m.egg) return "Egg";
+  const int days=int(std::clamp(m.ageSeconds/12.0,0.0,10000000.0));
+  const std::string prefix=m.ageEstimated?"~":"";
+  if(days<31) return prefix+std::to_string(days)+"d";
+  return prefix+(days>=365?std::to_string(days/365)+"y ":"")+
+         std::to_string(std::min(11,(days%365)/30))+"mo";
+}
+
+const Animals::Memorial *Animals::deceased(int id) const {
+  if(id<0) return nullptr;
+  for(const auto &a:archive) if(a.id==id) return &a;
+  return nullptr;
+}
+
+void Animals::recordDeath(int id) {
+  const auto *a=member(id);
+  if(!a || a->egg || deceased(id)) return;
+  const auto &species=typeList[a->type];
+  std::string date=std::to_string(dayOfDeath)+" "+rm->getString(22101+monthOfDeath)+" Y"+std::to_string(yearOfDeath);
+  archive.push_back({id,a->mother,a->father,a->name,
+                     species.displayName.empty()?species.key:species.displayName,date,ageText(*a),a->female});
 }
 
 void Animals::remove(int id) {
@@ -3400,8 +3427,10 @@ void Animals::update(float seconds, double simSeconds, const WorldMap &map, cons
   {
     std::vector<int> kills;
     kills.swap(this->kills);
-    for (int id : kills)
+    for (int id : kills) {
+      recordDeath(id);
       remove(id);
+    }
   }
   // Exhibits are rated again every 7 seconds, and when their poo changes
   for (auto &[id, e] : this->evaluations) {
@@ -3460,6 +3489,7 @@ void Animals::update(float seconds, double simSeconds, const WorldMap &map, cons
     m.faces.erase(std::remove_if(m.faces.begin(), m.faces.end(),
                                  [](const std::pair<bool, float> &f) { return f.second >= 1250.0f; }),
                   m.faces.end());
+    if (!m.egg && !m.dying) m.ageSeconds+=seconds;
     // Its status: a tick a second (a held one waits)
     if (m.id != this->carried) {
       m.tickMs += seconds * 1000.0f;
@@ -6026,6 +6056,7 @@ void Animals::lifeEvents(const WorldMap &map, const Fences &fences) {
     for (Member &o : this->list)
       if (o.id != m.id && o.exhibit == ex)
         o.pending -= 20;
+    recordDeath(m.id);
     this->remove(m.id);
   }
   (void)fences;

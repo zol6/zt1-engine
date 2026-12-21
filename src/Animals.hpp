@@ -411,6 +411,8 @@ public:
     // +0x2ec, +0x2f0, the debug overlay's Mate, Mother, Father) and the
     // reproduction checks left before a new mate once it's lost one (+0x348)
     int mate = -1, mother = -1, father = -1, matePick = 0;
+    double ageSeconds = 0;
+    bool ageEstimated = false;
     // An egg that's been eaten (zoo.exe +0x3a6, set by 0x5a5606): its
     // broken shell, gone when its hatch countdown (15) runs out
     bool eaten = false;
@@ -630,6 +632,15 @@ public:
   // Babies born and the old dying (in update), done by the world: false
   // when nothing happened
   void lifeEvents(const WorldMap &map, const Fences &fences);
+  struct Memorial {
+    int id, mother, father;
+    std::string name, species, date, age;
+    bool female;
+  };
+  const std::vector<Memorial> &deaths() const { return archive; }
+  const Memorial *deceased(int id) const;
+  static std::string ageText(const Member &m);
+  void setCalendar(int d,int m,int y) { dayOfDeath=d; monthOfDeath=m; yearOfDeath=y; }
   // A keeper's visit: every animal in the exhibit cheered (cKeeperArrivesChange)
   void keeperArrives(int exhibit);
   // A keeper heals one: health full, not sick
@@ -957,6 +968,9 @@ public:
   }
 private:
   int nextId = 1;
+  int dayOfDeath=1,monthOfDeath=0,yearOfDeath=1;
+  std::vector<Memorial> archive;
+  void recordDeath(int id);
   mutable std::map<std::string, Animation *> artCache;
   // ours: a species' animations loaded ahead, one at a time on another
   // thread (warmOne; ResourceManager::loadAnimationAhead), once one of it is

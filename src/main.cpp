@@ -7207,9 +7207,57 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     capture("child");
     input(207,104);
     capture("status_again");
-    auto *tab=dynamic_cast<UiButton *>(g_hud->getElementById(3162));
-    log << "status " << (tab && tab->isToggledOn()) << std::endl;
-    return tab && tab->isToggledOn() ? 0 : 6;
+    const auto *status=dynamic_cast<UiButton *>(g_hud->getElementById(3162));
+    if(!status || !status->isToggledOn()) return 6;
+    a.setCalendar(12,2,3);
+    a.member(dad)->ageSeconds=12.*500;
+    a.member(mum)->ageSeconds=12.*420;
+    a.member(son)->ageSeconds=12.*90;
+    for(int id:{dad,mum}) {
+      a.member(id)->dying=true;
+      a.member(id)->dieAfter=false;
+    }
+    a.lifeEvents(world->getMap(),world->getFences());
+    int replacement=add("Mufasa",false,-1,-1);
+    if(!a.deceased(dad) || a.deceased(dad)->name!="Mufasa" || !a.deceased(mum) ||
+       a.member(son)->father!=dad || a.member(son)->mother!=mum || replacement==dad) return 7;
+    a.remove(replacement);
+    if(a.deaths().size()!=2) return 8;
+    const auto path=outDir+"/history.zoo";
+    if(!SaveGame::save(path,*world,g_sim,*g_hud,"freeform/ff01.scn") ||
+       !SaveGame::load(path,*world,g_sim,*g_hud)) return 9;
+    if(!a.member(son) || !a.deceased(dad) || !a.deceased(mum) ||
+       a.member(son)->ageSeconds!=1080 || a.member(son)->father!=dad ||
+       a.member(son)->mother!=mum || a.deaths().size()!=2) return 10;
+    log<<"reused name and sale OK, both parents and age survived save/load"<<std::endl;
+    g_hud->showAnimal(son);
+    capture("history_status");
+    panel=g_hud->getElementById(3101)->getLastRect();
+    input(207,198);
+    capture("history_family");
+    g_hud->showPanel(16,"");
+    capture("animal_age_list");
+    auto *box=dynamic_cast<UiListBox*>(g_hud->getElementById(3805));
+    if(!box) return 11;
+    auto listRect=box->getScrollBounds();
+    log<<"list "<<listRect.x<<","<<listRect.y<<std::endl;
+    input(listRect.x+121-panel.x,listRect.y-24-panel.y);
+    capture("memorial");
+    input(listRect.x+121-panel.x,listRect.y-24-panel.y);
+    capture("history_live_again");
+    if(box->getItemCount()!=a.members().size()) return 12;
+    log<<"live count "<<box->getItemCount()<<" deceased "<<a.deaths().size()<<std::endl;
+    for(const auto &m:a.members()) {a.member(m.id)->dying=true;a.member(m.id)->dieAfter=false;}
+    a.lifeEvents(world->getMap(),world->getFences());
+    if(!a.members().empty() || a.deaths().size()!=6) return 13;
+    capture("history_empty_live");
+    listRect=box->getScrollBounds();
+    input(listRect.x+121-panel.x,listRect.y-24-panel.y);
+    capture("history_all_deceased");
+    input(listRect.x+50-panel.x,listRect.y+42-panel.y,InputEvent::SCROLL_DOWN);
+    capture("history_scrolled");
+    log<<"all six deaths retained, live animals zero"<<std::endl;
+    return 0;
   }
   // ours: a saved numeric use cost alone must not expose admission controls.
   if (std::getenv("ZT_RESTROOM_CHECKS")) {

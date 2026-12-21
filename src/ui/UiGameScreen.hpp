@@ -717,6 +717,11 @@ private:
   int shownAnimal = -1;
   // addition: the fourth animal tab keeps only transient view state.
   bool familyOpen = false;
+  bool memorialOpen = false;
+  int memorialTop = 0, memorialMax = 0;
+  SDL_Rect memorialButton{}, memorialBody{};
+  void drawMemorial(SDL_Renderer *renderer, SDL_Rect panel);
+  void memorialInput(std::vector<Input> &inputs);
   int familyTop = 0, familyMax = 0;
   SDL_Rect familyTab{}, familyBody{};
   std::vector<std::pair<SDL_Rect, int>> familyLinks;

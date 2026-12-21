@@ -5501,7 +5501,12 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     if (!matches({true,24,24},4) || !matches({false,26,26},6)) return 10;
     for (const auto &p : flipped)
       if (!matches(p.first, p.facing)) return 13;
-    if (!aligned({true,24,24},0,false) || !aligned({false,26,26},2,false)) return 16;
+    for (int turn=0; turn<4; ++turn) {
+      world->getRenderer().rotateView(1);
+      world->centreOn(25,25);
+      if (!aligned({true,24,24},0,false) || !aligned({false,26,26},2,false)) return 16;
+      log << "loaded fence rotation " << turn << " OK" << std::endl;
+    }
     log << "save/load OK" << std::endl;
     return 0;
   }
@@ -5774,7 +5779,12 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       const float mx = x + (edge.alongX ? 0.5f : 0), my = y + (edge.alongX ? 0 : 0.5f);
       world->centreOn(mx, my);
       auto &view = world->getRenderer();
-      for (int height : {2, 8}) {
+      for (int sample=0; sample<8; ++sample) {
+        if (sample%2 == 0) {
+          view.rotateView(1);
+          world->centreOn(mx, my);
+        }
+        const int height = sample%2 == 0 ? 2 : 8;
         for (auto &h : outside->cornerHeight) h = 5;
         for (int i = 0; i < 4; ++i)
           inside->cornerHeight[i] = height + (edge.alongX ? i == CORNER_X1Y0 || i == CORNER_X1Y1
@@ -5790,7 +5800,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
               d.lineFrom == (edge.alongX ? x : y) && std::abs(d.sy - sy) < 0.01f)
             ++halves;
         if (halves != 2) ++failures;
-        report << "side=" << side << " inside=" << height << " outside=5 halves=" << halves << std::endl;
+        report << "turn=" << sample/2 << " side=" << side << " inside=" << height << " outside=5 halves=" << halves << std::endl;
       }
       *inside = a;
       *outside = b;

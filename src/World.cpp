@@ -5683,10 +5683,19 @@ std::string World::pathTypeAt(int x, int y) const {
 
 World::UndoMoney World::undo() {
   UndoMoney m;
+  bool groundChanged = false;
   bool fences = false;
   for (auto it = this->undoSteps.rbegin(); it != this->undoSteps.rend(); ++it) {
     const UndoStep &u = *it;
     switch (u.kind) {
+    case UndoStep::Kind::Ground:
+      if (auto *tile = worldMap.getTileMutable(u.x,u.y)) {
+        *tile = u.previous;
+        worldMap.updateSideCodesAround(u.x,u.y);
+        groundChanged = true;
+        m.construction += u.money;
+      }
+      break;
     case UndoStep::Kind::Object: {
       int i = this->placedObjects.indexOf(u.id);
       if (i >= 0) {
@@ -5753,6 +5762,7 @@ World::UndoMoney World::undo() {
     }
   }
   this->undoSteps.clear();
+  if (groundChanged) worldMap.touch();
   if (fences) {
     this->fences.updateExhibits(this->worldMap, date.day, date.month, date.year);
     this->fences.dropOrphanGates();

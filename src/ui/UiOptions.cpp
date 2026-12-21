@@ -293,6 +293,7 @@ int extraPage(const std::string &name) {
   // (the day/night cycle is a way to play, with Game speed: Gameplay)
   if (name == "optionswindow")
     return -1;
+  if (name == "copytool") return kControls;
   if (name == "hotkeys" || name == "smartstack" || name == "dragwindows" || name == "wheelzoom")
     return kControls;
   if (name == "updatechecks")
@@ -304,6 +305,7 @@ int extraPage(const std::string &name) {
 std::string extraName(const std::string &name) {
   static const std::map<std::string, std::string> names = {
       {"daynight", "Day/night cycle"}, {"gametime", "Display game time"},
+      {"copytool", "Copy tool"},
       {"fastforward", "Game speed"},
       {"allunlocked", "All items unlocked"}, {"fencemodes", "Fence drag modes"},
       {"parallelkeepers", "Parallel zookeepers"},
@@ -361,6 +363,7 @@ std::string extraAbout(const Features::Switch &f) {
   static const std::map<std::string, std::string> about = {
       {"daynight", "A twelve-minute day: sunrise, sunset, lights at dusk and scenery shadows. Pauses with the zoo. Off: constant daylight."},
       {"gametime", "Show a 24-hour clock beside the date. Runs and pauses with the zoo, with or without the day/night cycle. Off: show only the original date."},
+      {"copytool", "Ctrl+C to select, Ctrl+V to paste, Q/E to rotate. Right-click cancels."},
       {"fastforward", "Add a speed button beside Pause/Play for 1x, 2x, 5x, 10x and 20x. Off: original controls and normal speed."},
       {"allunlocked", "Freeform: every item from the start. Off: released month by month."},
       {"fencemodes", "Fence drags in a line, box or grid; Tab changes. Off: follows the mouse."},

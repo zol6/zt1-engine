@@ -743,8 +743,10 @@ static void undoAndBook() {
 }
 
 #include "ManagementPanel.inl"
+#include "ZooCopy.inl"
 
 static void createHud(ResourceManager *rm, World *world, int startingCash) {
+  copyTool = {};
   Management::state = {};
   Management::panel = {};
   destroyHud();
@@ -997,6 +999,7 @@ static void drawDialogOverOptions(SDL_Renderer *renderer, ResourceManager *rm) {
 static void drawHud(SDL_Renderer *renderer, ResourceManager *rm) {
   if (!g_hud)
     return;
+  copyTool.drawMap(renderer);
   updateHudDate(rm);
   // (Zoo Status redone every 10 s while open, not while paused: zoo.exe 0x401644)
   g_hud->zooStatusTick(SDL_GetTicks(), g_world && g_world->isPaused());
@@ -1004,7 +1007,7 @@ static void drawHud(SDL_Renderer *renderer, ResourceManager *rm) {
   if (g_widescreen) {
     SDL_Rect rect = hudLayoutRect(renderer, t);
     drawUiScaled(renderer, rm, t,
-                 [&](SDL_Renderer *r) { g_hud->draw(r, &rect); Management::panel.draw(r,rm,rect); });
+                 [&](SDL_Renderer *r) { g_hud->draw(r, &rect); Management::panel.draw(r,rm,rect); copyTool.drawHud(r,rm,rect); });
     if (g_hud->hasPopup())
       drawUiScaled(renderer, rm, t,
                    [&](SDL_Renderer *r) { g_hud->drawPopup(r, &rect); });
@@ -1023,6 +1026,7 @@ static void drawHud(SDL_Renderer *renderer, ResourceManager *rm) {
     SDL_Rect layoutRect = {0, 0, UI_LAYOUT_W, UI_LAYOUT_H};
     g_hud->draw(r, &layoutRect);
     Management::panel.draw(r,rm,layoutRect);
+    copyTool.drawHud(r,rm,layoutRect);
     SDL_SetRenderViewport(r, nullptr);
   });
   // A drop-down list goes over everything, text included
@@ -3090,6 +3094,7 @@ static UiAction gameInputs(SDL_Renderer *renderer, ResourceManager *rm, const st
   std::vector<Input> inputs;
   const auto transform = hudTransform(renderer);
   for (const auto &event : events) {
+    if (copyTool.input(event,transform)) continue;
     if (!Management::panel.handle(event,transform)) inputs.push_back(event);
     else if (event.event == InputEvent::CURSOR_MOVE) g_world->hoverOff();
   }
@@ -9093,6 +9098,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       SDL_Log("[ViewSave] animal %s at %.1f,%.1f exhibit %d escaped %d", m.name.c_str(), m.x, m.y, m.exhibit,
               static_cast<int>(m.escaped));
     capture("save_view");
+#include "ZooCopyChecks.inl"
     if (std::getenv("ZT_MANAGEMENT_CHECKS")) {
       auto click = [&](int x,int y,InputEvent event=InputEvent::LEFT_CLICK) {
         auto t=hudTransform(renderer);
@@ -16523,6 +16529,7 @@ int main(int argc, char *argv[]) {
       // that; else it closes what's on top, one at a time (the window
       // opened last first); with nothing open, it opens the game menu
       // (the bulldozer out: Esc puts it away first - an addition, "hotkeys")
+      if (g_currentState == LayoutState::GAME_LOOP && copyTool.key(input)) continue;
       bool escUsed = false;
       if (input.event == InputEvent::KEY_ESCAPE && !UiText::isEditing() && Features::hotkeys &&
           g_currentState == LayoutState::GAME_LOOP && g_hud && g_hud->bulldozerOn()) {

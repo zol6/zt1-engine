@@ -38,6 +38,7 @@
 // ============================================================================
 
 class World {
+  friend struct ZooCopy; // addition: multi-tile construction and one native Undo group
   friend class SaveGame; // (saving and loading a game)
   friend class Shows; // Shared marine-show tasks use the normal routes and animation queues.
   friend std::string runParityChecks(class World &, class ResourceManager *); // (bulldozing rubble, #210)
@@ -407,7 +408,7 @@ public:
 
 private:
     struct UndoStep {
-      enum class Kind { Object, Animal, Staff, Path, Fence, RemovedObject, RemovedPath, RemovedFence } kind;
+      enum class Kind { Object, Animal, Staff, Path, Fence, RemovedObject, RemovedPath, RemovedFence, Ground } kind;
       int id = -1, x = 0, y = 0;
       std::string pathType;          // the tile's path before (Path, RemovedPath)
       int terrain = -1;              // (Path: the lake it was, painted dirt)
@@ -415,6 +416,7 @@ private:
       int fenceType = -1;            // (RemovedFence; Fence: the kind it replaced)
       int fenceFacing = -1;          // side before replacement or removal
       float fenceLife = -1;          // (Fence: the replaced one's wear)
+      MapTile previous{}; // addition: terrain before a paste
       PlacedObjects::Object object;  // (RemovedObject)
       float money = 0;
     };

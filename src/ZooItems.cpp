@@ -8,6 +8,7 @@
 #include "IniReader.hpp"
 #include "WorldMap.hpp"
 #include "WorldRenderer.hpp"
+#include "DayNightLighting.hpp"
 
 namespace {
 constexpr float kSecondsPerHour = 12.0f / 24.0f;
@@ -87,6 +88,9 @@ int ZooItems::addFood(int exhibit, float x, float y, int animals, const std::str
                          ? kChowUnits
                          : std::max(1, animals) * kFoodPerAnimal;
   i.food = food;
+  if (foodYear>0 && this->rm)
+    i.placed=std::to_string(foodDay)+" "+this->rm->getString(22101+foodMonth)+
+             " Y"+std::to_string(foodYear)+" "+DayNightLighting::formatTime(DayNightLighting::hourAt(foodClock));
   if (this->rm && this->rm->hasResource(foodFile(food))) {
     if (IniReader *ai = this->rm->getIniReader(foodFile(food))) {
       i.units = i.full = std::max(1, ai->getInt("characteristics/integers", "cfoodunits", static_cast<int>(i.full)));
@@ -94,6 +98,43 @@ int ZooItems::addFood(int exhibit, float x, float y, int animals, const std::str
     }
   }
   return id;
+}
+
+int ZooItems::foodPiles(int exhibit,const std::string &kind) const {
+  int n=0;
+  for(const auto &item:list)
+    if(item.kind==Kind::Food && item.exhibit==exhibit && item.food==kind && item.units>0) ++n;
+  return n;
+}
+
+std::string ZooItems::foodTip(float x,float y,const WorldRenderer &view,const WorldMap &map) const {
+  const Item *hit=nullptr;
+  float best=-1e30f;
+  for(const auto &i:list) {
+    if(i.kind!=Kind::Food || i.units<=0) continue;
+    const auto *tile=map.getTile(int(i.x),int(i.y));
+    if(!tile) continue;
+    float sx,sy,depth;
+    view.worldToScreenF(i.x,i.y,float(tile->height),sx,sy,depth);
+    if(depth<best || std::abs(sx-x)>96 || std::abs(sy-y)>96) continue;
+    auto *art=artOf(i);
+    if(!art) continue;
+    auto side=art->lightingFrame(CompassDirection::SE,0).surface?CompassDirection::SE:CompassDirection::NE;
+    const auto ms=art->frameTimeMs()?art->frameTimeMs():100;
+    int frame=int((clock+i.id*.37f)*1000.f/ms);
+    if(art->hitTestAnchored(x,y,sx,sy,side,frame)) {hit=&i;best=depth;}
+  }
+  if(!hit) return {};
+  static const std::pair<const char*,const char*> labels[]={
+    {"herbchow","Herbivore food"},{"carnchow","Meat"},{"fruichow","Fruit"},{"bambchow","Bamboo"},
+    {"graschow","Grass"},{"fishchow","Fish"},{"inschow","Insects"},{"dinocarn","Dinosaur meat"},
+    {"dinogras","Dinosaur plants"},{"krill","Krill"},{"fish","Fish"},{"chum","Chum"},
+    {"seagrass","Seagrass"},{"urchin","Sea urchins"}};
+  std::string name=hit->food;
+  for(auto [key,label]:labels) if(name==key) {name=label;break;}
+  return name+"  |  Placed: "+(hit->placed.empty()?"Unknown":hit->placed)+
+         "  |  Left: "+std::to_string(int(std::ceil(hit->units)))+"/"+std::to_string(int(hit->full))+
+         " units ("+std::to_string(int(std::round(100*hit->units/std::max(1.f,hit->full))))+"%)";
 }
 
 void ZooItems::remove(int id) {

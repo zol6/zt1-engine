@@ -1995,7 +1995,9 @@ int Staff::animalToFeed(const Member &m, int exhibit) {
   for (const Animals::Member &a : this->animals->members()) {
     if (a.exhibit != exhibit || a.boxed || a.egg || !caresFor(m, a.type) ||
         std::find(m.unreachable.begin(), m.unreachable.end(), a.id) != m.unreachable.end() ||
-        this->items->foodIn(exhibit, this->animals->keeperFoodOf(a.type)) > 0)
+        (Features::keeperFoodReserve && typeList[m.type].kind==Kind::Keeper
+          ? items->foodPiles(exhibit,animals->keeperFoodOf(a.type))>=2
+          : items->foodIn(exhibit,animals->keeperFoodOf(a.type))>0))
       continue;
     if (a.hunger >= this->animals->types()[a.type].hungerThreshold)
       return a.id;
@@ -2087,6 +2089,9 @@ bool Staff::needsVisit(const Member &m, int exhibit, const Fences &fences) const
     for (const Animals::Member &a : this->animals->members())
       if (a.exhibit == exhibit && !a.boxed) {
         heal = heal || this->animals->needsHealing(a);
+        if(Features::keeperFoodReserve && !ex->tank && !a.egg && typeList[m.type].kind==Kind::Keeper &&
+           caresFor(m,a.type) && items->foodPiles(exhibit,animals->keeperFoodOf(a.type))<2)
+          starving=true;
         starving = starving || (a.hunger >= this->animals->types()[a.type].hungerThreshold &&
                                 this->items->foodIn(exhibit, this->animals->keeperFoodOf(a.type)) <= 0);
       }
@@ -2241,7 +2246,9 @@ bool Staff::keeperWork(Member &m, const WorldMap &map, Fences &fences, int finis
           for (const auto &a : this->animals->members())
             if (a.exhibit == ex && !a.boxed && caresFor(m, a.type)) {
               jobs += this->animals->needsHealing(a);
-              feed = feed || (!a.egg && this->items->foodIn(ex, this->animals->keeperFoodOf(a.type)) <= 0);
+              feed = feed || (!a.egg && (Features::keeperFoodReserve
+                ? items->foodPiles(ex,animals->keeperFoodOf(a.type))<2
+                : items->foodIn(ex,animals->keeperFoodOf(a.type))<=0));
             }
         if (headed >= jobs + int(feed))
           continue;
@@ -2547,6 +2554,8 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
   // feed (0x49f01a), its keeper food (unit +0x2a4), and keeperDropFood
   // (0x507ff8): what the animals on that food need (cNeededFood, type
   // +0x220, each) less what's there of it (0x4a85da), over 0
+  const bool reserve=Features::keeperFoodReserve && !ex->tank && !ex->show &&
+                     ex->animals>0 && this->animals && t.kind==Kind::Keeper;
   bool hungry;
   bool carnivore = false;
   std::string food;
@@ -2563,7 +2572,8 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
     for (const Animals::Member &a : this->animals->members())
       if (a.exhibit == m.visit && !a.boxed && this->animals->keeperFoodOf(a.type) == food)
         need += static_cast<float>(this->animals->types()[a.type].neededFood);
-    hungry = m.feedAnimal >= 0 && need - this->items->foodIn(m.visit, food) > 0;
+    hungry = m.feedAnimal >= 0 && need>0 && (reserve ? items->foodPiles(m.visit,food)<2
+                                                     : need>items->foodIn(m.visit,food));
   } else {
     food = foodFor(m.visit, fences, carnivore);
     hungry = this->items->foodIn(m.visit) < ex->animalCount() * ZooItems::kFoodPerAnimal * 0.5f;
@@ -2867,8 +2877,26 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
       playSet(m, carnivore ? "bfeedcarn" : "bfeedherb", carnivore ? "feedc" : "feedh", 3);
     return;
   case 2: // food down where it stands
-    if(!ex->show) {
-      this->items->addFood(m.visit, m.dropX, m.dropY, ex->animalCount(), food);
+    if(!ex->show && (!reserve || hungry)) {
+      float x=m.dropX,y=m.dropY;
+      if(reserve) {
+        // Prefer a second free, reachable square next to the keeper. If
+        // space is tight, separate the piles within the valid drop tile.
+        const int ax=int(x),ay=int(y);
+        for(auto [dx,dy]:{std::pair{1,0},{0,1},{-1,0},{0,-1}}) {
+          const int bx=ax+dx,by=ay+dy;
+          if(!ex->tiles.count({bx,by}) || (bx==int(m.inX) && by==int(m.inY)) ||
+             !walkable(bx,by,map,fences,m.visit) || !canStep(ax,ay,bx,by,map,fences,m.visit)) continue;
+          const auto &all=items->items();
+          if(std::any_of(all.begin(),all.end(),[&](const auto &i){return int(i.x)==bx && int(i.y)==by;})) continue;
+          x=bx+.5f;y=by+.5f;break;
+        }
+        const bool same=x==m.dropX && y==m.dropY;
+        items->addFood(m.visit,m.dropX-(same?.22f:0.f),m.dropY,ex->animalCount(),food);
+        buy();
+        if(same) x+=.22f;
+      }
+      items->addFood(m.visit,x,y,ex->animalCount(),food);
       buy();
     }
     ZT_STEP("0x4e7a7d", "Puts the food down", {"chow", food}, {"x", m.dropX}, {"y", m.dropY},

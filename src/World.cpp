@@ -889,6 +889,7 @@ void World::update(const bool *state, float deltaTime, float inputSeconds) {
         e->animals = animals.countIn(ex.id);
         e->dinosaurs = animals.dinosaursIn(ex.id);
       }
+    items.setFoodTime(date.day,date.month,date.year,clock);
     {FrameProfile::Scope profile("staff update");staff.update(deltaTime, worldMap, fences);}
     {FrameProfile::Scope profile("shows update");shows.update(deltaTime);}
     // Gates open for staff coming through
@@ -4677,6 +4678,8 @@ void World::mouseMove(int x, int y) {
     if (this->fences.hoverPlatform < 0 && this->animals.hovered < 0 && this->guests.hovered < 0 &&
         this->staff.hovered < 0 && this->pathTool.empty() && this->staffTool < 0 && this->objectTool.empty() &&
         this->animalTool < 0) {
+      if (Features::mapTooltips)
+        this->hoverTipText = items.foodTip(lx,ly,worldRenderer,worldMap);
       Fences::Edge e;
       if (this->fences.pieceAt(lx, ly, worldRenderer, worldMap, e))
         if (const Fences::Piece *p = this->fences.at(e)) {

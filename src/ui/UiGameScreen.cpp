@@ -62,6 +62,7 @@ static const int kExtrasPrev = 8890, kExtrasNext = 8891, kExtrasPageText = 8892;
 static std::string extrasLabel(const std::string &name) {
   static const std::map<std::string, std::string> labels = {
       {"allunlocked", "All unlocked"},   {"fencemodes", "Fence modes"},
+      {"keeperfoodreserve", "Keeper food reserve"},
       {"parallelkeepers", "Parallel zookeepers"},
       {"extrafunding", "Extra funding levels"},
       {"clearunusedfood", "Clear unused food"},

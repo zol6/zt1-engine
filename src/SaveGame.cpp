@@ -1,4 +1,5 @@
 #include "SaveGame.hpp"
+#include "IniReader.hpp"
 #include "Goals.hpp"
 #include "Features.hpp"
 #include "ItemCatalog.hpp"
@@ -37,7 +38,7 @@
 namespace {
 constexpr uint32_t kMagic = 0x5A543153; // "S1TZ"
 constexpr uint32_t kMapMagic = 0x504D3153; // "S1MP": a map design (saveMap)
-constexpr uint32_t kVersion = 30; // 30: animals' breath and its check's countdown. // 29: the guests' name counter (Guest N). // 28: animals' fence-test countdowns (a hatched dinosaur's never runs out). // 27: what the goals made available or not (the types' flags). // 26: every staff member's work (keepers' visits, chases, tours and their followers, running from a predator, the helicopter's flight, the set it's playing), its look-for-a-hunter countdown, DRT bases' facing. // 25: the rename cheats' names used once only. // 24: maintenance workers' jobs (their work, its target, route and destination). // 23: DRT bases' recoveries. // 22: guests attacked by a predator. // 21: the flyers in flight, their spawn clock and special days' marks; rubble pieces' groups and types. // 20: guests' visited lists as tiles and their visit counts. // 19: each month's guests in the zoo (books row 25). // 18: guests' recent-species lists. // 17: tank filters' built and serviced days and months in operation. // 16: buildings' opening day (openedDay). // 15: animals' mates, mothers and fathers. // 14: file-based guest favourites and recent exhibits. // 12: imported identity, facing, inventory and status/check timers. // 11: retain tranquilized animals across save/load. // 9: filter definition paths persist per placed filter. // (7: before tanks kept the ground they sank from; 1: before visitors and exhibit books; 2: research progress whole; 3: no shared tank walls; 4: tank walls in height units; 5: no view turn; 6: tank walls in half units)
+constexpr uint32_t kVersion = 31; // 31: keeper food placement date/time. // 30: animals' breath and its check's countdown. // 29: the guests' name counter (Guest N). // 28: animals' fence-test countdowns (a hatched dinosaur's never runs out). // 27: what the goals made available or not (the types' flags). // 26: every staff member's work (keepers' visits, chases, tours and their followers, running from a predator, the helicopter's flight, the set it's playing), its look-for-a-hunter countdown, DRT bases' facing. // 25: the rename cheats' names used once only. // 24: maintenance workers' jobs (their work, its target, route and destination). // 23: DRT bases' recoveries. // 22: guests attacked by a predator. // 21: the flyers in flight, their spawn clock and special days' marks; rubble pieces' groups and types. // 20: guests' visited lists as tiles and their visit counts. // 19: each month's guests in the zoo (books row 25). // 18: guests' recent-species lists. // 17: tank filters' built and serviced days and months in operation. // 16: buildings' opening day (openedDay). // 15: animals' mates, mothers and fathers. // 14: file-based guest favourites and recent exhibits. // 12: imported identity, facing, inventory and status/check timers. // 11: retain tranquilized animals across save/load. // 9: filter definition paths persist per placed filter. // (7: before tanks kept the ground they sank from; 1: before visitors and exhibit books; 2: research progress whole; 3: no shared tank walls; 4: tank walls in height units; 5: no view turn; 6: tank walls in half units)
 
 // A little binary writer and reader: numbers as they are, strings with
 // their length, vectors with their count
@@ -786,6 +787,15 @@ bool SaveGame::loadOriginalWorld(World &world) {
     if (!dung && !litter) {
       it.food = o.subClass == "food" ? o.typeName : o.subClass;
       it.units = it.full = static_cast<float>(std::max(0, o.food));
+      // Original files retain only the remainder. Recover the capacity from
+      // the food definition rather than displaying every partial pile as full.
+      const auto foodFile=ZooItems::foodFile(it.food);
+      if (world.resourceManager->hasResource(foodFile)) {
+        if (IniReader *ai=world.resourceManager->getIniReader(foodFile)) {
+          it.full=std::max(it.units,float(ai->getInt("characteristics/integers","cfoodunits",int(it.full))));
+          delete ai;
+        }
+      }
     } else if (dung) {
       // (dinopoo kept as its own kind; its size, +0x154: 1 small, 2 giant)
       it.food = o.typeName == "dinopoo" ? "dinopoo" : "";
@@ -2108,6 +2118,7 @@ bool SaveGame::save(const std::string &path, World &world, ZooSim &sim, UiGameSc
     o.raw(x.units);
     o.raw(x.full);
     o.str(x.food);
+    if (x.kind==ZooItems::Kind::Food) o.str(x.placed);
   }
   o.raw(world.items.nextId);
   // Animals
@@ -2474,6 +2485,7 @@ bool SaveGame::load(const std::string &path, World &world, ZooSim &sim, UiGameSc
     i.get(x.units);
     i.get(x.full);
     x.food = i.str();
+    if (version>=31 && x.kind==ZooItems::Kind::Food) x.placed=i.str();
     if(version<=12&&x.food=="grass"&&!world.resourceManager->hasResource(ZooItems::foodFile("grass")))x.food="graschow";
     // Older original imports wrote the registry class instead of the chow.
     if (x.kind == ZooItems::Kind::Food && !x.food.empty() && !(version<=12 && x.food=="food"))

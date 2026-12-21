@@ -16,6 +16,7 @@ struct Switch {
 
 inline bool allUnlocked = true;   // freeform: every item from day one (off: month by month)
 inline bool fenceModes = true;    // fence drag modes, Tab cycles (off: follows the mouse)
+inline bool keeperFoodReserve = true; // two fresh piles per restock
 inline bool parallelKeepers = true; // addition: share assigned duties and rake once per pile
 inline bool extraFunding = true; // addition: two paid levels above maximum
 inline bool clearUnusedFood = true; // addition: rake food no resident eats
@@ -83,6 +84,7 @@ inline std::vector<Switch> &all() {
       {"fastforward", "an attached speed button cycles 1x, 2x, 5x, 10x and 20x speed without changing pause (off: original controls and normal speed)", &fastForward},
       {"allunlocked", "freeform items all available from the start (off: released month by month)", &allUnlocked},
       {"fencemodes", "fence drag modes, Tab to cycle (off: the fence follows the mouse)", &fenceModes},
+      {"keeperfoodreserve", "two food piles when fewer than two remain", &keeperFoodReserve},
       {"parallelkeepers", "assigned zookeepers share work and rake once per pile", &parallelKeepers},
       {"extrafunding", "allow Advanced and Premium research funding", &extraFunding},
       {"clearunusedfood", "keepers remove food no resident eats", &clearUnusedFood},

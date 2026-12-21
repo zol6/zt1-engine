@@ -29,9 +29,15 @@ public:
     float x = 0, y = 0;
     float units = 0, full = 0; // food
     std::string food;          // food/<food>/...
+    std::string placed;        // empty for legacy saves and original imports
   };
 
   void load(ResourceManager *rm);
+  void setFoodTime(int day,int month,int year,double seconds) {
+    foodDay=day;foodMonth=month;foodYear=year;foodClock=seconds;
+  }
+  int foodPiles(int exhibit,const std::string &kind) const;
+  std::string foodTip(float x,float y,const WorldRenderer &view,const WorldMap &map) const;
   Animation *artOf(const Item &)const;
   void clear() { this->list.clear(); }
   const std::vector<Item> &items() const { return this->list; }
@@ -77,6 +83,8 @@ public:
   void update(float seconds, const Fences &fences);
   // Game time played (its art plays by it: the fish food's swirl, a pile
   // of chow's flies - still while paused)
+  int foodDay=0,foodMonth=0,foodYear=0;
+  double foodClock=0;
   float clock = 0;
   void collect(const WorldRenderer &view, const WorldMap &map,
                std::vector<Fences::Drawable> &out) const;

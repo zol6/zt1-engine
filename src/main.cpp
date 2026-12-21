@@ -5662,7 +5662,8 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     std::filesystem::create_directories(outDir);
     std::ofstream log(outDir + "/keepers.txt");
     log << "default=" << Features::parallelKeepers << std::endl;
-    for (int run = 0; run < 5; ++run) {
+    for (int run = 0; run < 7; ++run) {
+      Features::keeperFoodReserve = run>=5;
       Features::parallelKeepers = run != 2;
       if (!world->loadBlank(56, 56))
         return 2;
@@ -5707,6 +5708,60 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
           return 6;
       }
       world->reindex();
+      if(run>=5) {
+        const auto key=animals.keeperFoodOf(species);
+        items.setFoodTime(12,2,3,60);
+        if(run==5) items.remove(good);
+        int expected=run==5?2:3;
+        for(int i=0;i<1800;++i) {
+          staff.update(.05f,map,f);
+          if(items.foodPiles(ex,key)>expected) return 20;
+        }
+        log<<"reserve "<<key<<" count="<<items.foodPiles(ex,key)<<" expected="<<expected<<std::endl;
+        if(items.foodPiles(ex,key)!=expected) return 21;
+        if(run==5) {
+          auto ids=items.ofKind(ZooItems::Kind::Food,ex);
+          items.eat(ids.front(),100000.f);
+          for(int i=0;i<1800;++i) staff.update(.05f,map,f);
+          if(items.foodPiles(ex,key)!=3) return 22;
+          log<<"refill 1 -> 3 OK"<<std::endl;
+          continue;
+        }
+        for(const auto &type:animals.types())
+          if(type.key=="lion" || type.key=="elephant" || type.key=="zebra") {
+            int sample=items.addFood(ex,26.5f,28.5f,1,animals.keeperFoodOf(int(&type-animals.types().data())));
+            log<<type.key<<" full="<<items.item(sample)->full;
+            items.remove(sample);
+            log<<" eaten="<<type.foodEaten<<" value="<<type.foodUnitValue<<" hunger="<<type.hungerIncrement<<" threshold="<<type.hungerThreshold<<std::endl;
+          }
+        auto id=items.ofKind(ZooItems::Kind::Food,ex).back();
+        auto *pile=items.item(id);
+        if(!pile || pile->placed.empty()) return 23;
+        const auto stamp=pile->placed;
+        float full=pile->full;
+        items.eat(id,full*.25f);
+        log<<"pile "<<full<<" placed "<<stamp<<std::endl;
+        createHud(rm,world,100000);
+        auto path=outDir+"/food.zt1save";
+        if(!SaveGame::save(path,*world,g_sim,*g_hud,"freeform/ff01.scn") ||
+           !SaveGame::load(path,*world,g_sim,*g_hud)) return 24;
+        pile=items.item(id);
+        if(!pile || pile->placed!=stamp || pile->units!=full*.75f) return 25;
+        world->getRenderer().centreOnWorld(pile->x,pile->y,map.getTile(int(pile->x),int(pile->y))->height);
+        int px,py;
+        world->pointToWindow(pile->x,pile->y,map.getTile(int(pile->x),int(pile->y))->height,px,py);
+        bool hit=false;
+        for(int j=-20;j<=8 && !hit;++j) for(int k=-15;k<=15 && !hit;++k) {
+          world->mouseMove(px+k,py+j);
+          auto tip=world->hoverTip();
+          if(tip.find(stamp)!=std::string::npos && tip.find("75%")!=std::string::npos) {
+            log<<"hover "<<tip<<std::endl;
+            hit=true;
+          }
+        }
+        if(!hit) return 26;
+        continue;
+      }
       // addition: old meat in an elephant exhibit, with and without a returning lion.
       if (run >= 3) {
         const int lion = animals.typeOfFile("animals/lion.ai");

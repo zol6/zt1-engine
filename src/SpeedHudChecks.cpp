@@ -76,7 +76,10 @@ int runSpeedHudChecks(World &world,UiGameScreen &hud,ResourceManager *rm,SDL_Ren
   check(space()==UiAction::HUD_PLAY,"space resumes");
   pause(false);
   const auto one=hash("speed-1x",speed),two=hash("speed-2x",speed),five=hash("speed-5x",speed);
-  check(one&&two&&five&&one!=two&&two!=five&&one!=five,"three speed states have distinct visible icons");
+  const auto ten=hash("speed-10x",speed),twenty=hash("speed-20x",speed);
+  check(one&&two&&five&&ten&&twenty&&one!=two&&two!=five&&one!=five&&
+        ten!=one&&ten!=two&&ten!=five&&twenty!=one&&twenty!=two&&twenty!=five&&twenty!=ten,
+        "all five multipliers are distinct without hover");
   pause(true);click(hud.speedButtonRect());syncSpeed();away();capture("speed-paused-2x");
   check(world.isPaused()&&hud.gameSpeed()==2,"changing speed while paused keeps pause");
   check(click(box(1072))==UiAction::HUD_PLAY,"native Play still receives its own click");

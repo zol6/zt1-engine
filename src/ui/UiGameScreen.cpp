@@ -2981,18 +2981,20 @@ static SDL_Texture *makeSpeedTransportFace(SDL_Renderer *renderer, SDL_Surface *
 }
 
 // addition: import the selected component itself, retaining its face, rim and symbols.
+static constexpr int speedWidth = 50;
+
 void UiGameScreen::drawSpeedControl(SDL_Renderer *renderer, const SDL_Rect &pause) {
   if (pause.w <= 0 || pause.h <= 0) return;
   const SDL_FRect joined = speedArtworkRect(pause);
-  this->speedRect = {pause.x + pause.w - 2, pause.y + 4, 22, pause.h - 8};
-  if (!RenderSettings::drawsUiArt()) return;
+  this->speedRect = {pause.x + pause.w - 2, pause.y + 4, speedWidth + 2, pause.h - 8};
+  if (RenderSettings::drawsUiArt()) {
   if (!this->speedArtwork) {
     SDL_IOStream *bytes = SDL_IOFromConstMem(UiSpeedControlArt::png, sizeof(UiSpeedControlArt::png));
     if (bytes) this->speedArtwork = IMG_LoadTexture_IO(renderer, bytes, 1);
   }
   SDL_Point pointer{this->mouseX,this->mouseY};
   const bool hover = SDL_PointInRect(&pointer,&this->speedRect);
-  const int frame = this->selectedSpeed == 5 ? 2 : this->selectedSpeed == 2 ? 1 : 0;
+  constexpr int frame = 1;
   const SDL_Rect source{frame*UiSpeedControlArt::frameWidth,0,
                         UiSpeedControlArt::frameWidth,UiSpeedControlArt::frameHeight};
   if (this->speedArtwork) {
@@ -3028,16 +3030,19 @@ void UiGameScreen::drawSpeedControl(SDL_Renderer *renderer, const SDL_Rect &paus
       SDL_SetTextureColorMod(this->speedArtwork,255,255,255);
     }
   }
-  if (selectedSpeed>=10 && RenderSettings::drawsUiText()) {
-    SDL_Rect badge{speedRect.x+2,speedRect.y+3,18,speedRect.h-6};
-    SDL_SetRenderDrawColor(renderer,48,48,23,255);
+  }
+  const SDL_Rect badge{speedRect.x+22,speedRect.y+2,29,speedRect.h-4};
+  if (RenderSettings::drawsUiArt()) {
+    SDL_SetRenderDrawColor(renderer,28,43,27,255);
     ZT_RenderFillRect(renderer,&badge);
-    auto *tex=resource_manager->getStringTexture(renderer,7002,std::to_string(selectedSpeed),
+  }
+  if (RenderSettings::drawsUiText()) {
+    auto *tex=resource_manager->getStringTexture(renderer,7002,std::to_string(selectedSpeed)+"x",
                                                  {255,233,133,255},7003,false);
     if(tex) {
       int w=0,h=0;
       resource_manager->getTextSize(tex,&w,&h);
-      SDL_Rect dst{badge.x+(18-w)/2,badge.y+(badge.h-h)/2,w,h};
+      SDL_Rect dst{badge.x+(badge.w-w)/2,badge.y+(badge.h-h)/2,w,h};
       ZT_RenderCopy(renderer,tex,nullptr,&dst);
     }
   }
@@ -3115,7 +3120,7 @@ void UiGameScreen::drawDateTime(SDL_Renderer *renderer) {
   const int border = ini->getInt(nativeDate->getName(), "border", 0);
   // addition: the approved smaller attached speed face adds 20 native pixels.
   // The well starts underneath its rim; only its straight middle stretches.
-  constexpr int speedWidth = 20;
+
   int leading = std::max(0, (originalWidth - 2 * border - calendarWidth) / 2);
   // ours: the well starts under the round button's rim, so a calendar wider
   // than the native box (celebrations' day) still starts clear of the button

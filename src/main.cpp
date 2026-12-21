@@ -5359,6 +5359,24 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     if (changed >= total) return 8;
     for (const auto &other : edges) fences.remove(other, map, false);
     if (draw() != open) return 9;
+    paint(1,1);
+    auto *west = map.getTileMutable(27,27);
+    auto *east = map.getTileMutable(28,27);
+    for (int rotation=0; rotation<4; ++rotation) {
+      view.rotateView(1);
+      view.centreOnWorld(28,28,west->height);
+      const auto flat = draw();
+      ++west->cornerHeight[CORNER_X1Y0];
+      ++east->cornerHeight[CORNER_X0Y1];
+      map.touch();
+      const auto crossed = draw();
+      if (crossed.empty() || crossed == flat) return 10;
+      --west->cornerHeight[CORNER_X1Y0];
+      --east->cornerHeight[CORNER_X0Y1];
+      map.touch();
+      if (draw()!=flat) return 11;
+      log << "crossing slopes rotation " << rotation << " render and restore OK" << std::endl;
+    }
     return 0;
   }
   if (std::getenv("ZT_FENCE_SIDE_CHECKS")) {

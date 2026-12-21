@@ -9,7 +9,16 @@
 #include <cstdlib>
 #include <vector>
 
-namespace { bool cullTerrainTiles = true; }
+namespace {
+bool cullTerrainTiles = true;
+
+// Fraction along an edge where the two linear height profiles intersect.
+constexpr float cliffCrossing(int a, int b) {
+  return float(a) / float(a - b);
+}
+static_assert(cliffCrossing(1,-1)==0.5f && cliffCrossing(-1,1)==0.5f);
+static_assert(cliffCrossing(1,-3)==0.25f && cliffCrossing(-3,1)==0.75f);
+}
 // The Lab compares this bounded traversal with the original complete traversal.
 void worldTerrainCulling(bool enabled) { cullTerrainTiles = enabled; }
 
@@ -980,17 +989,28 @@ void WorldRenderer::renderTerrain(SDL_Renderer *renderer, const WorldMap &map,
       // face: 0 = toward +u (lower right on screen), 1 = toward +v
       auto drawWall = [&](SDL_FPoint a, int ha, SDL_FPoint b, int hb, int na,
                           int nb, int face, float light) {
-        int da = std::max(0, ha - std::min(ha, na));
-        int db = std::max(0, hb - std::min(hb, nb));
-        if (da == 0 && db == 0)
+        const int deltaA = ha - na, deltaB = hb - nb;
+        if (deltaA <= 0 && deltaB <= 0)
           return;
+        const int da = std::max(0, deltaA), db = std::max(0, deltaB);
+        float startU = 0.f, endU = 1.f;
+        // A reversed height ordering hides part of the wall. Clip both the
+        // projected edge and its texture at the crossing. Full-width fringe
+        // sprites cannot represent this partial triangle.
+        const bool crossed = deltaA < 0 || deltaB < 0;
+        if (crossed) {
+          const float t = cliffCrossing(deltaA, deltaB);
+          const SDL_FPoint point{a.x + (b.x-a.x)*t, a.y + (b.y-a.y)*t};
+          if (deltaA < 0) { a = point; startU = t; }
+          else { b = point; endU = t; }
+        }
         // measured (SpriteDatabase::getFringeAtlas): the original's face is
         // fringe.cfg's pieces, one a height unit, each band's piece by its
         // shape - whole, or a triangle where the top or the bottom slopes a
         // unit along the edge - placed on the edge's left end at the band's
         // top (the piece's frame 16 px above it for a face toward the lower
         // right; "1011" sits a unit down its frame)
-        if (fringe) {
+        if (fringe && !crossed) {
           const bool right = face == 0;
           const SDL_FPoint L = right ? b : a;
           const int HL = right ? hb : ha, HR = right ? ha : hb;
@@ -1048,12 +1068,12 @@ void WorldRenderer::renderTerrain(SDL_Renderer *renderer, const WorldMap &map,
           int ta = std::min(topU, da), ba = std::min(bot, da);
           int tb = std::min(topU, db), bb = std::min(bot, db);
           auto tv = [&](int units) {
-            return std::min(1.0f, (units - topU) * vPerUnit);
+            return std::clamp((units - topU) * vPerUnit, 0.0f, 1.0f);
           };
-          ZT_Vertex va = {{a.x, a.y + ta * unitPx}, c, {0.0f, tv(ta)}};
-          ZT_Vertex vb = {{b.x, b.y + tb * unitPx}, c, {inv, tv(tb)}};
-          ZT_Vertex vb2 = {{b.x, b.y + bb * unitPx}, c, {inv, tv(bb)}};
-          ZT_Vertex va2 = {{a.x, a.y + ba * unitPx}, c, {0.0f, tv(ba)}};
+          ZT_Vertex va = {{a.x, a.y + ta * unitPx}, c, {startU * inv, tv(ta)}};
+          ZT_Vertex vb = {{b.x, b.y + tb * unitPx}, c, {endU * inv, tv(tb)}};
+          ZT_Vertex vb2 = {{b.x, b.y + bb * unitPx}, c, {endU * inv, tv(bb)}};
+          ZT_Vertex va2 = {{a.x, a.y + ba * unitPx}, c, {startU * inv, tv(ba)}};
           if (tb != bb)
             addToBucket(0, 0, texture, va, vb, vb2);
           if (ta != ba)

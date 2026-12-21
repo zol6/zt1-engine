@@ -2987,7 +2987,7 @@ void UiGameScreen::drawSpeedControl(SDL_Renderer *renderer, const SDL_Rect &paus
   if (pause.w <= 0 || pause.h <= 0) return;
   const SDL_FRect joined = speedArtworkRect(pause);
   this->speedRect = {pause.x + pause.w - 2, pause.y + 4, speedWidth + 2, pause.h - 8};
-  if (RenderSettings::drawsUiArt()) {
+  if (!RenderSettings::drawsUiArt()) return;
   if (!this->speedArtwork) {
     SDL_IOStream *bytes = SDL_IOFromConstMem(UiSpeedControlArt::png, sizeof(UiSpeedControlArt::png));
     if (bytes) this->speedArtwork = IMG_LoadTexture_IO(renderer, bytes, 1);
@@ -3028,22 +3028,6 @@ void UiGameScreen::drawSpeedControl(SDL_Renderer *renderer, const SDL_Rect &paus
       }
       SDL_SetRenderClipRect(renderer,clipped ? &previous : nullptr);
       SDL_SetTextureColorMod(this->speedArtwork,255,255,255);
-    }
-  }
-  }
-  const SDL_Rect badge{speedRect.x+22,speedRect.y+2,29,speedRect.h-4};
-  if (RenderSettings::drawsUiArt()) {
-    SDL_SetRenderDrawColor(renderer,28,43,27,255);
-    ZT_RenderFillRect(renderer,&badge);
-  }
-  if (RenderSettings::drawsUiText()) {
-    auto *tex=resource_manager->getStringTexture(renderer,7002,std::to_string(selectedSpeed)+"x",
-                                                 {255,233,133,255},7003,false);
-    if(tex) {
-      int w=0,h=0;
-      resource_manager->getTextSize(tex,&w,&h);
-      SDL_Rect dst{badge.x+(badge.w-w)/2,badge.y+(badge.h-h)/2,w,h};
-      ZT_RenderCopy(renderer,tex,nullptr,&dst);
     }
   }
 }
@@ -3134,7 +3118,12 @@ void UiGameScreen::drawDateTime(SDL_Renderer *renderer) {
   }
   SDL_Rect well{back.x + left, back.y + source.y,
                 std::max(originalWidth, labelWidth + leading + 2 * border + trailingPadding), source.h};
-  if (Features::fastForward) well.x += speedWidth;
+  if (Features::fastForward) {
+    // Share the calendar recess and keep its text still across speed changes.
+    well.x += 20;
+    well.w += speedWidth - 20;
+    leading += speedWidth - 20;
+  }
   this->dateTimeWell = well;
 
   auto region = [&](Animation *image, int imageWidth, int imageHeight, const SDL_Rect &src, const SDL_Rect &dst) {
@@ -3238,6 +3227,16 @@ void UiGameScreen::drawDateTime(SDL_Renderer *renderer) {
     }
   } else {
     shown->draw(renderer,&buttonParent);
+  }
+  if (Features::fastForward) {
+    const std::string calendar = this->dateTimeText->getText();
+    this->dateTimeIni->set("date", "justify", "left");
+    this->dateTimeIni->set("date", "x", std::to_string(leading - 30));
+    this->dateTimeIni->set("date", "dx", "36");
+    this->dateTimeText->setText(std::to_string(selectedSpeed) + "x");
+    SDL_Rect speedBox{well.x,back.y + textTop,well.w,well.h};
+    this->dateTimeText->draw(renderer,&speedBox);
+    this->dateTimeText->setText(calendar);
   }
   this->dateTimeIni->set("date", "justify", "left");
   this->dateTimeIni->set("date", "x", std::to_string(leading));

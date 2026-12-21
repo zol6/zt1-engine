@@ -161,6 +161,7 @@
     }
     std::string end;
     if(!(in>>end) || end!="END") return false;
+    next.anchorSingleFence();
     clip=std::move(next);turn=0;recheckAt=0;valid=false;reason.clear();
     return true;
   }

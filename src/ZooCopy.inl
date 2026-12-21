@@ -24,6 +24,16 @@ struct ZooCopy {
     std::vector<Wall> walls;
     bool empty() const { return cells.empty() && things.empty() && walls.empty(); }
 
+    // A single loose segment pivots about its supporting tile. Area copies
+    // retain the original edge positions relative to the selected ground.
+    void anchorSingleFence() {
+      if (width!=1 || height!=1 || !cells.empty() || !things.empty() || walls.size()!=1) return;
+      auto &p=walls.front();
+      auto [x,y]=Fences::supportTile(p.edge,p.facing);
+      p.edge.x-=x;
+      p.edge.y-=y;
+    }
+
     // Quarter turn around the bounding box. Corners are ordered NW, NE, SE, SW.
     void turn() {
       for(auto &c:cells) {
@@ -166,6 +176,7 @@ struct ZooCopy {
       if(!p || w.fences.types()[p->type].zooWall || p->tank>=0) return fail("Protected wall or tank");
       clip={}; clip.width=clip.height=1;
       clip.walls.push_back({{e.alongX,0,0},p->type,p->facing,false});
+      clip.anchorSingleFence();
       turn=0; mode=Paste; return true;
     }
     return capture(w,ax,ay,ax,ay);

@@ -76,6 +76,21 @@
         return true;
       };
       log<<"enabled "<<Features::copyTool<<" zoo "<<map.getWidth()<<" pens "<<pens.size()<<" objects "<<objs.size()<<std::endl;
+      const int chain=f.typeIndex("chainlnk");
+      if(chain<0) return 71;
+      for(int facing:{0,2,4,6}) {
+        tool.clip={};tool.clip.width=tool.clip.height=1;
+        tool.clip.walls.push_back({{facing%4==0,0,0},chain,facing,false});
+        tool.clip.anchorSingleFence();
+        for(int turn=0;turn<4;++turn) {
+          const auto &p=tool.clip.walls.front();
+          check(Fences::supportTile(p.edge,p.facing)==std::make_pair(0,0),
+                "single fence follows cursor "+std::to_string(facing)+" turn "+std::to_string(turn));
+          tool.clip.turn();
+        }
+        check(verify("single fence "+std::to_string(facing),false),"single fence placement");
+      }
+      tool.clip={};
       auto t=hudTransform(renderer);
       auto pressButton=[&](){int x=tool.button.x+14;
         int sx=int(x*t.scale+t.offsetX),sy=int((tool.button.y+14)*t.scale+t.offsetY);

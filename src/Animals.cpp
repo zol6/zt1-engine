@@ -654,7 +654,7 @@ const Animals::Member *Animals::member(int id) const {
 void Animals::rehome(const WorldMap &map, const Fences &fences) {
   (void)map;
   for (Member &m : this->list) {
-    if (m.id == this->carried)
+    if (m.id == this->carried || m.stored)
       continue;
     int ex = fences.exhibitAt(static_cast<int>(std::floor(m.x)), static_cast<int>(std::floor(m.y)));
     const Fences::Exhibit *e = ex >= 0 ? fences.exhibit(ex) : nullptr;
@@ -1845,6 +1845,10 @@ void Animals::drop(int id, float x, float y, const Fences &fences) {
   m->y = y;
   m->swimZ=m->swimTo=this->placementDepth(m->type,this->tankAt?this->tankAt(x,y):-1);
   this->markDirty(m->exhibit);
+  if (m->stored) {
+    m->stored=false;
+    m->boxTimer=0;
+  }
   m->exhibit = fences.exhibitAt(static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y)));
   this->markDirty(m->exhibit);
   m->stack.clear();
@@ -3513,7 +3517,7 @@ void Animals::update(float seconds, double simSeconds, const WorldMap &map, cons
     // Crated: waits (in an exhibit, a couple of seconds, then out)
     if (m.boxed) {
       int ex = fences.exhibitAt(static_cast<int>(std::floor(m.x)), static_cast<int>(std::floor(m.y)));
-      m.boxTimer = ex >= 0 ? m.boxTimer + seconds : 0;
+      m.boxTimer = !m.stored && ex >= 0 ? m.boxTimer + seconds : 0;
       // zoo.exe 0x4377fc (animalUpdate's boxed check, each cBoxedCheck ticks):
       // a crate that doesn't open (here: one outside every exhibit) rattles
       // with chance cRattleChance - bRattle = fPlayWithSound(box_used,
@@ -4338,8 +4342,8 @@ int Animals::pick(float px, float py, const WorldRenderer &view, const WorldMap 
     float sx, sy, depth;
     view.worldToScreenF(m.x, m.y, groundAt(map, m.x, m.y) + (this->tankAt && this->tankAt(m.x, m.y) >= 0 ? m.swimZ : 0.0f), sx, sy, depth);
     int w = 24, h = 24;
-    if (Animation *a = this->art(m, m.anim))
-      a->queryTexture(facing(view, m), &w, &h);
+    if (Animation *a = m.boxed ? crate(m) : this->art(m, m.anim))
+      a->queryTexture(m.boxed ? CompassDirection::SE : facing(view, m), &w, &h);
     float hw = std::max(8.0f, w * 0.4f), top = std::max(12.0f, h * 0.9f);
     if (px < sx - hw || px > sx + hw || py < sy - top || py > sy + 6)
       continue;

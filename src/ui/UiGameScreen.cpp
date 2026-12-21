@@ -67,6 +67,7 @@ static std::string extrasLabel(const std::string &name) {
       {"extrafunding", "Extra funding levels"},
       {"clearunusedfood", "Clear unused food"},
       {"sexicons", "Animal sex icons"},
+      {"manualcrates", "Animal crates"},
       {"familytree", "Family Tree"},
       {"fenceterrain", "Terrain at fences"},
       {"livenumbering", "Automatic numbering"},
@@ -3355,6 +3356,26 @@ void UiGameScreen::draw(SDL_Renderer *renderer, SDL_Rect *layout_rect) {
   }
   this->drawStaffPortrait(renderer);
   this->drawAnimalPortrait(renderer);
+  // Paint this badge above the circular portrait, which also handles tracking.
+  if(Features::manualCrates && animals && isPanelOpen(6) && RenderSettings::drawsUiArt()) {
+    if(const auto *m=animals->member(shownAnimal)) {
+      const SDL_Point mouse{mouseX,mouseY};
+      const SDL_Color dark{47,54,27,255},cream{251,242,188,255};
+      auto fill=[&](SDL_Rect r,SDL_Color c) {
+        SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,255);
+        ZT_RenderFillRect(renderer,&r);
+      };
+      drawRoundHudButton(crateButton,m->stored,SDL_PointInRect(&mouse,&crateButton),false,fill);
+      const int x=crateButton.x+6,y=crateButton.y+6;
+      fill({x,y,15,15},dark);
+      fill({x+1,y+1,13,13},{245,192,99,255});
+      fill({x+2,y+2,11,11},{112,62,24,255});
+      for(int k=0;k<11;k++) {
+        fill({x+2+k,y+2+k,1,1},cream);
+        fill({x+12-k,y+2+k,1,1},cream);
+      }
+    }
+  }
   this->drawMessage(renderer, layout_rect);
   // (the Options window goes over all this at a size of its own: main.cpp's
   // drawOptions)
@@ -3386,6 +3407,8 @@ std::string UiGameScreen::tooltipText() const {
   if (this->dialog.layout || this->mouseX < 0)
     return "";
   SDL_Point p = {this->mouseX, this->mouseY};
+  if (Features::manualCrates && isPanelOpen(6) && SDL_PointInRect(&p,&crateButton))
+    return "Move to a 1x1 crate. Click a clear tile. Right-click cancels. Use the hand to release.";
   if (Features::familyTree && isPanelOpen(6) && SDL_PointInRect(&p, &familyTab))
     return "Family Tree";
   bool speedCovered = false;
@@ -6498,7 +6521,7 @@ void UiGameScreen::openFamily() {
 }
 
 void UiGameScreen::familyInput(std::vector<Input> &inputs) {
-  if (!Features::familyTree || !animalPanel || !animals || !isPanelOpen(6))
+  if ((!Features::familyTree && !Features::manualCrates) || !animalPanel || !animals || !isPanelOpen(6))
     return;
   for (auto &in : inputs) {
     if (in.type != InputType::POSITIONED || dragId >= 0)
@@ -6508,6 +6531,13 @@ void UiGameScreen::familyInput(std::vector<Input> &inputs) {
     });
     if (front == entries.rend() || front->id != 6)
       continue;
+    if(Features::manualCrates && SDL_PointInRect(&in.position,&crateButton)) {
+      if(in.event==InputEvent::LEFT_CLICK && animalRequest)
+        animalRequest(AnimalRequest::Crate,shownAnimal);
+      in.type=InputType::NONE; in.event=InputEvent::NONE;
+      continue;
+    }
+    if(!Features::familyTree) continue;
     const bool tab = SDL_PointInRect(&in.position, &familyTab);
     if (!tab && !(familyOpen && SDL_PointInRect(&in.position, &familyBody)))
       continue;
@@ -6542,7 +6572,7 @@ void UiGameScreen::familyInput(std::vector<Input> &inputs) {
 
 void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
   const auto *m = animals ? animals->member(shownAnimal) : nullptr;
-  if (!Features::familyTree || !m)
+  if (!m || (!Features::familyTree && !Features::manualCrates))
     return;
   const SDL_Point mouse{mouseX, mouseY};
   const SDL_Color dark{47, 54, 27, 255}, edge{103, 91, 48, 255}, cream{251, 242, 188, 255};
@@ -6563,6 +6593,8 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
     SDL_Rect dest{r.x, r.y + (r.h-height)/2, int(w*scale), height};
     ZT_RenderCopy(renderer, tex, nullptr, &dest);
   };
+  crateButton={panel.x+40,panel.y+51,26,26};
+  if(!Features::familyTree) return;
   // Keep the editable name untouched. Longer names have their own age
   // readout in the family tab and in the map tooltip.
   if (!familyOpen && !UiText::isEditing() && RenderSettings::drawsUiText()) {

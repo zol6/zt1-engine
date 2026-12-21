@@ -745,9 +745,11 @@ static void undoAndBook() {
 
 #include "ManagementPanel.inl"
 #include "ZooCopy.inl"
+#include "AnimalCrate.inl"
 
 static void createHud(ResourceManager *rm, World *world, int startingCash) {
   copyTool = {};
+  crateTool = {};
   Management::state = {};
   Management::panel = {};
   destroyHud();
@@ -922,7 +924,8 @@ static void createHud(ResourceManager *rm, World *world, int startingCash) {
   g_hud->setShows(&world->getShows());
   g_hud->setAnimals(&world->getAnimals(), [world, rm](UiGameScreen::AnimalRequest r, int id) {
     switch (r) {
-    case UiGameScreen::AnimalRequest::PickUp: world->pickUpAnimal(id); break;
+    case UiGameScreen::AnimalRequest::Crate: crateTool.start(id); break;
+    case UiGameScreen::AnimalRequest::PickUp: crateTool.id=-1; world->pickUpAnimal(id); break;
     case UiGameScreen::AnimalRequest::Sell: {
       // (zoo.exe removeObject 0x50a0b0: an animal's money back booked by
       // bookRefund 0x48d2da, book 10 - the Finances' Recycling Benefit row
@@ -1001,6 +1004,7 @@ static void drawHud(SDL_Renderer *renderer, ResourceManager *rm) {
   if (!g_hud)
     return;
   copyTool.drawMap(renderer);
+  crateTool.draw(renderer);
   updateHudDate(rm);
   // (Zoo Status redone every 10 s while open, not while paused: zoo.exe 0x401644)
   g_hud->zooStatusTick(SDL_GetTicks(), g_world && g_world->isPaused());
@@ -3095,6 +3099,7 @@ static UiAction gameInputs(SDL_Renderer *renderer, ResourceManager *rm, const st
   std::vector<Input> inputs;
   const auto transform = hudTransform(renderer);
   for (const auto &event : events) {
+    if (crateTool.input(event,transform)) continue;
     if (copyTool.input(event,transform)) continue;
     if (!Management::panel.handle(event,transform)) inputs.push_back(event);
     else if (event.event == InputEvent::CURSOR_MOVE) g_world->hoverOff();
@@ -9270,6 +9275,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       SDL_Log("[ViewSave] animal %s at %.1f,%.1f exhibit %d escaped %d", m.name.c_str(), m.x, m.y, m.exhibit,
               static_cast<int>(m.escaped));
     capture("save_view");
+#include "AnimalCrateChecks.inl"
 #include "KeeperChecks.inl"
 #include "BlueprintChecks.inl"
 #include "ZooCopyChecks.inl"
@@ -16703,6 +16709,9 @@ int main(int argc, char *argv[]) {
       // that; else it closes what's on top, one at a time (the window
       // opened last first); with nothing open, it opens the game menu
       // (the bulldozer out: Esc puts it away first - an addition, "hotkeys")
+      if (g_currentState==LayoutState::GAME_LOOP && crateTool.id>=0 && input.event==InputEvent::KEY_ESCAPE) {
+        crateTool.id=-1; continue;
+      }
       if (g_currentState == LayoutState::GAME_LOOP && copyTool.key(input)) continue;
       bool escUsed = false;
       if (input.event == InputEvent::KEY_ESCAPE && !UiText::isEditing() && Features::hotkeys &&

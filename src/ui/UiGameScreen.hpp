@@ -154,7 +154,7 @@ public:
   std::function<bool()> exhibitsExist;
   // Animal Information (ui/infoanm.lyt) and what its buttons ask of the
   // world
-  enum class AnimalRequest { PickUp, Sell, Select };
+  enum class AnimalRequest { PickUp, Sell, Select, Crate };
   void setAnimals(Animals *animals, std::function<void(AnimalRequest, int)> request);
   void showAnimal(int id);
   // Opens an information window (6 animal, 9 guest, 17 staff, 20/21 building)
@@ -723,7 +723,7 @@ private:
   void drawMemorial(SDL_Renderer *renderer, SDL_Rect panel);
   void memorialInput(std::vector<Input> &inputs);
   int familyTop = 0, familyMax = 0;
-  SDL_Rect familyTab{}, familyBody{};
+  SDL_Rect familyTab{}, familyBody{}, crateButton{};
   std::vector<std::pair<SDL_Rect, int>> familyLinks;
   void drawFamily(SDL_Renderer *renderer, SDL_Rect panel);
   void familyInput(std::vector<Input> &inputs);

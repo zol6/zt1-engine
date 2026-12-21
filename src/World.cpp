@@ -2171,6 +2171,9 @@ void World::drawPathDebug(SDL_Renderer *renderer) {
 void World::reindex() {
   FrameProfile::Scope profile("index rebuild");
   this->index.rebuild(this->worldMap, this->placedObjects, this->fences, this->resourceManager);
+  for (const auto &m : animals.members())
+    if (m.stored && animals.carried != m.id)
+      index.addBlock(int(m.x),int(m.y),1,1,WorldIndex::What::Object);
   this->index.clearMovers();
   this->staff.addToIndex(this->index);
   this->reindexIn = 1.0f;
@@ -3254,6 +3257,7 @@ void World::pickUpAnimal(int id) {
   int ex = m->exhibit, type = m->type;
   this->animals.snapshot(ex, this->worldMap, this->fences, Animals::Change::Animal);
   this->animals.carried = id;
+  if (m->stored) reindex();
   this->animals.markDirty(ex);
   this->animals.react(ex, Animals::Change::Animal, "", type, true, this->worldMap, this->fences);
   std::string file;
@@ -4672,6 +4676,7 @@ void World::mouseMove(int x, int y) {
       if (const Animals::Member *m = this->animals.member(this->animals.hovered)) {
         this->hoverTipText = m->name;
         if (Features::familyTree) this->hoverTipText += "  |  Age: " + Animals::ageText(*m);
+        if (m->stored) this->hoverTipText += "  |  Crated - use Move Animal to release";
       }
     } else if (this->guests.hovered >= 0) {
       if (const Guests::Guest *g = this->guests.guest(this->guests.hovered))

@@ -21,6 +21,7 @@ inline bool parallelKeepers = true; // addition: share assigned duties and rake 
 inline bool extraFunding = true; // addition: two paid levels above maximum
 inline bool clearUnusedFood = true; // addition: rake food no resident eats
 inline bool sexIcons = true; // addition: show the chosen sex in the adoption grid
+inline bool manualCrates = true; // addition: keep animals crated during construction
 inline bool familyTree = true; // addition: animal relationships
 inline bool fenceTerrain = true; // addition: keep terrain textures on their own side of fences
 inline bool copyTool = true; // addition: copy scenery, paths, ground and exhibits
@@ -89,6 +90,7 @@ inline std::vector<Switch> &all() {
       {"extrafunding", "allow Advanced and Premium research funding", &extraFunding},
       {"clearunusedfood", "keepers remove food no resident eats", &clearUnusedFood},
       {"sexicons", "show sex-specific animal icons in adoption and animal lists", &sexIcons},
+      {"manualcrates", "store animals in temporary 1x1 crates", &manualCrates},
       {"familytree", "show relatives on the animal panel", &familyTree},
       {"fenceterrain", "stop terrain blending across fences", &fenceTerrain},
       {"copytool", "Copy objects, areas and land exhibits with Ctrl+C and Ctrl+V", &copyTool},

@@ -478,6 +478,7 @@ public:
     // Darted by a keeper (asleep), crated (waiting to be put in an
     // exhibit), the keeper after it
     bool tranquilised = false, boxed = false;
+    bool stored = false; // manually stored until a successful Move Animal
     // Its crate put down in this game, not read from a save: only such a
     // crate holds its tiles' quarter slots - measured 11-29, the Lab's Play
     // original, Dinosaur Island Research Lab: two smilodon crates held their

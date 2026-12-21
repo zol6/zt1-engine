@@ -921,6 +921,15 @@ void World::update(const bool *state, float deltaTime, float inputSeconds) {
         const float start = e.alongX ? static_cast<float>(e.x) : static_cast<float>(e.y);
         return along > start - 0.1f && along < start + 1.1f;
       };
+      // A guest enclosed during construction uses the same moving gate.
+      // Guests merely walking past on the public side do not open it.
+      if (exhibit>=0) for (const auto &g : guests.guests()) {
+        if (g.hidden || g.id==guests.carried || g.pathAt>=g.path.size() ||
+            std::abs(g.x-mx)>1.2f || std::abs(g.y-my)>1.2f ||
+            fences.exhibitAt(int(g.x),int(g.y))!=exhibit) continue;
+        const auto [x,y]=g.path[g.pathAt];
+        if (crosses(g.x,g.y,x,y)) return true;
+      }
       for (const Staff::Member &m : this->staff.members()) {
         if (exhibit < 0 || (m.visit != exhibit && m.access != exhibit) || std::hypot(m.x - mx, m.y - my) >= 1.1f)
           continue;

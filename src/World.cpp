@@ -1943,6 +1943,10 @@ static int sideUnder(int sx, int sy) {
   return sy <= 64 - sx ? 0 : 2;
 }
 
+// The fence artwork faces back toward the tile picked by the cursor.
+// Reverse only the preview facing, leaving the edge and drag geometry intact.
+static int fenceFacing(int pickedSide) { return pickedSide ^ 4; }
+
 Fences::Edge World::nearestEdge(float wx, float wy, int *facing) const {
   const int x64 = static_cast<int>(std::lround(wx * 64)), y64 = static_cast<int>(std::lround(wy * 64));
   const int tx = static_cast<int>(std::floor(x64 / 64.0)), ty = static_cast<int>(std::floor(y64 / 64.0));
@@ -3910,7 +3914,7 @@ void World::layOriginalDrag(int x64, int y64) {
     for (auto &p : this->fences.preview)
       if (p.first == e)
         return;
-    this->fences.preview.push_back({e, this->fences.canPlace(e, this->worldMap), side});
+    this->fences.preview.push_back({e, this->fences.canPlace(e, this->worldMap), fenceFacing(side)});
   };
   auto sign = [](int v) { return v > 0 ? 1 : v < 0 ? -1 : 0; };
   const int ax = this->pressTileX, ay = this->pressTileY, side = this->pressSide;
@@ -4011,7 +4015,7 @@ void World::layDrag(int vx, int vy) {
         return;
     const bool far = e.alongX ? e.y != py : e.x != px;
     int side = (e.alongX ? nearY : nearX) ^ ((far == outward) ? 4 : 0);
-    this->fences.preview.push_back({e, this->fences.canPlace(e, this->worldMap), side});
+    this->fences.preview.push_back({e, this->fences.canPlace(e, this->worldMap), fenceFacing(side)});
   };
   // Along one grid line from (x0, y0) to (x1, y1)
   auto run = [&](int x0, int y0, int x1, int y1) {
@@ -4621,7 +4625,7 @@ void World::mouseMove(int x, int y) {
       this->dragMoved = true;
     if (dx == 0 && dy == 0) {
       this->fences.preview = {
-          {this->pressEdge, this->fences.canPlace(this->pressEdge, this->worldMap), this->pressSide}};
+          {this->pressEdge, this->fences.canPlace(this->pressEdge, this->worldMap), fenceFacing(this->pressSide)}};
       this->dragVertexX = vx;
       this->dragVertexY = vy;
     } else {
@@ -4631,7 +4635,7 @@ void World::mouseMove(int x, int y) {
     // The piece the cursor is over
     int side;
     Fences::Edge e = this->nearestEdge(wx, wy, &side);
-    this->fences.preview = {{e, this->fences.canPlace(e, this->worldMap), side}};
+    this->fences.preview = {{e, this->fences.canPlace(e, this->worldMap), fenceFacing(side)}};
   }
   this->hoverPrice = this->fencePreviewPrice();
 }
@@ -5389,7 +5393,7 @@ World::ToolResult World::mouseDown(int x, int y) {
   this->dragMoved = false;
   this->firstAxis = -1;
   this->fences.preview = {
-      {this->pressEdge, this->fences.canPlace(this->pressEdge, this->worldMap), this->pressSide}};
+      {this->pressEdge, this->fences.canPlace(this->pressEdge, this->worldMap), fenceFacing(this->pressSide)}};
   this->hoverPrice = this->fencePreviewPrice();
   return r;
 }

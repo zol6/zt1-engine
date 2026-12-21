@@ -5194,18 +5194,18 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
                             : point(side == 2 ? 25.875f : 26.125f, 26.375f);
       Fences::Edge edge = horizontal ? Fences::Edge{true,24,24} : Fences::Edge{false,26,26};
       world->mouseMove(pos.x, pos.y);
-      if (f.preview.size() != 1 || !(f.preview.front().first == edge) || f.preview.front().facing != side) {
+      if (f.preview.size() != 1 || !(f.preview.front().first == edge) || f.preview.front().facing != (side ^ 4)) {
         for (const auto &p : f.preview)
-          log << "expected " << side << " got " << p.facing << " edge " << p.first.x << "," << p.first.y << std::endl;
+          log << "expected " << (side ^ 4) << " got " << p.facing << " edge " << p.first.x << "," << p.first.y << std::endl;
         return 3;
       }
       world->mouseDown(pos.x, pos.y);
       world->mouseUp(pos.x, pos.y);
       log << "click " << side << " got " << (f.at(edge) ? f.at(edge)->facing : -1) << std::endl;
-      if (!matches(edge, side)) return 4;
+      if (!matches(edge, side ^ 4)) return 4;
       if (side == 4 || side == 6) {
         world->undo();
-        if (!matches(edge, side ^ 4)) return 5;
+        if (!matches(edge, side)) return 5;
       }
     }
     for (int mode = 0; mode <= 4; ++mode) {
@@ -5220,7 +5220,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       world->mouseUp(to.x, to.y);
       for (const auto &p : planned) {
         if (p.facing < 0 || !matches(p.first, p.facing)) return 7;
-        if (mode == 3 && p.facing != (p.first.alongX ? (p.first.y == 24 ? 0 : 4) : (p.first.x == 27 ? 6 : 2)))
+        if (mode == 3 && p.facing != (p.first.alongX ? (p.first.y == 24 ? 4 : 0) : (p.first.x == 27 ? 2 : 6)))
           return 8;
       }
       world->undo();
@@ -5234,15 +5234,15 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     if (flipped.size() != 16) return 11;
     for (const auto &p : flipped) {
       const auto &e = p.first;
-      const int inward = e.alongX ? (e.y == 24 ? 4 : 0) : (e.x == 27 ? 2 : 6);
-      if (p.facing != inward || !matches(e, inward)) return 12;
+      const int outward = e.alongX ? (e.y == 24 ? 0 : 4) : (e.x == 27 ? 6 : 2);
+      if (p.facing != outward || !matches(e, outward)) return 12;
     }
     log << "reversed rectangle OK" << std::endl;
     const auto path = outDir + "/orientation.zt1save";
     if (!SaveGame::save(path, *world, g_sim, *g_hud, "freeform/ff01.scn") ||
         !SaveGame::load(path, *world, g_sim, *g_hud))
       return 9;
-    if (!matches({true,24,24},0) || !matches({false,26,26},2)) return 10;
+    if (!matches({true,24,24},4) || !matches({false,26,26},6)) return 10;
     for (const auto &p : flipped)
       if (!matches(p.first, p.facing)) return 13;
     log << "save/load OK" << std::endl;

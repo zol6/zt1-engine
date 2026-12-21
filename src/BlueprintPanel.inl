@@ -2,7 +2,7 @@
     button={tall?8:2,246,tall?34:27,tall?33:28};
     pasteButton={tall?8:31,tall?281:246,button.w,button.h};
     bpButton={tall?8:60,tall?316:246,button.w,button.h};
-    bpBox={49,std::max(5,std::min(245,area.h-400)),332,349};
+    bpBox={tall?49:92,std::max(5,std::min(245,area.h-400)),332,349};
     buttons=!g_hud->isOverPanel(button.x+14,button.y+14) &&
             !g_hud->isOverPanel(bpButton.x+14,bpButton.y+14);
     auto tile=[&](SDL_Rect b,bool active) {
@@ -19,7 +19,7 @@
       }
       if(!library && SDL_PointInRect(&mouse,&bpButton)) bar(92,bpButton.y,171,"Blueprints (Ctrl+B)",cream);
     }
-    if(library) {
+    auto drawLibrary=[&]() {
       int x=bpBox.x,y=bpBox.y;
       fill(bpBox,dark);fill({x+1,y+1,330,347},{138,152,91,255});
       fill({x+3,y+3,326,343},green);
@@ -50,5 +50,4 @@
       bar(x+9,y+314,58,"Prev",cream);
       text(x+129,y+327,104,std::to_string(page+1)+" / "+std::to_string(std::max(1,(int(plans.size())+5)/6)),cream);
       bar(x+264,y+314,58,"Next",cream);
-      return;
-    }
+    };

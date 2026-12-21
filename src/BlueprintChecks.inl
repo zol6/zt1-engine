@@ -15,6 +15,13 @@
       auto toggle=[&](){click(copyTool.bpButton.x+14,copyTool.bpButton.y+14);};
       toggle();check(copyTool.library,"toolbar");
       capture("blueprint_empty");
+      check(copyTool.bpBox.x>=copyTool.bpButton.x+copyTool.bpButton.w,"library clears toolbar");
+      check(copyTool.planNameLess("Exhibit 2","Exhibit 10") &&
+            copyTool.planNameLess("Area 3 Z 2","Area 3 Z 23") &&
+            !copyTool.planNameLess("Exhibit 10","Exhibit 2"),"numeric name order");
+      click(copyTool.button.x+14,copyTool.button.y+14);
+      check(!copyTool.library && copyTool.mode==ZooCopy::Select,"direct copy from library");
+      toggle();
       std::vector<int> ids;
       for(auto &e:world->getFences().exhibits()) if(e.named && !e.pocket && !e.tank) ids.push_back(e.id);
       if(ids.empty()) return 61;
@@ -48,6 +55,10 @@
       check(g_hud->hasDialog(),"save clipboard button");
       enter("Big cats");
       check(copyTool.plans.size()==2,"save clipboard");
+      capture("blueprint_saved");
+      click(copyTool.pasteButton.x+14,copyTool.pasteButton.y+14);
+      check(!copyTool.library && copyTool.mode==ZooCopy::Paste,"direct paste from library");
+      toggle();
       std::string title="Savanna";
       for(int id:ids) {
         if(!copyTool.capture(*world,0,0,0,0,id)) {check(false,"select");continue;}

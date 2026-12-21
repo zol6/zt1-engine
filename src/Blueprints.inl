@@ -37,8 +37,32 @@
       std::ifstream in(p.file);
       if(header(in,p)) plans.push_back(std::move(p));
     }
-    std::sort(plans.begin(),plans.end(),[](const auto &a,const auto &b){return a.name<b.name;});
+    std::sort(plans.begin(),plans.end(),[](const auto &a,const auto &b){
+      return planNameLess(a.name,b.name);
+    });
     page=std::clamp(page,0,std::max(0,(int(plans.size())-1)/pageSize));
+  }
+  // Compare digit runs without converting arbitrary user names to integers.
+  static bool planNameLess(const std::string &a,const std::string &b) {
+    auto digit=[](char c){return c>='0' && c<='9';};
+    size_t i=0,j=0;
+    while(i<a.size() && j<b.size()) {
+      if(digit(a[i]) && digit(b[j])) {
+        while(i<a.size() && a[i]=='0') ++i;
+        while(j<b.size() && b[j]=='0') ++j;
+        const auto startA=i,startB=j;
+        while(i<a.size() && digit(a[i])) ++i;
+        while(j<b.size() && digit(b[j])) ++j;
+        if(i-startA!=j-startB) return i-startA<j-startB;
+        const int cmp=a.compare(startA,i-startA,b,startB,j-startB);
+        if(cmp) return cmp<0;
+      } else {
+        if(a[i]!=b[j]) return (unsigned char)a[i]<(unsigned char)b[j];
+        ++i;++j;
+      }
+    }
+    if(i==a.size() && j==b.size()) return a<b;
+    return i==a.size();
   }
   void openLibrary() {
     cancel();selectPlan=false;library=true;page=0;refreshPlans();
@@ -176,6 +200,8 @@
       return true;
     }
     if(!library) return false;
+    if(buttons && (inside(button) || inside(pasteButton)) && in.event!=InputEvent::RIGHT_CLICK)
+      return false;
     if(in.event==InputEvent::RIGHT_CLICK) {library=false;return true;}
     if(!inside(bpBox)) {
       if(down) {library=false;ignoreRelease=true;return true;}

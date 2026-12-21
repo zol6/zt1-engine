@@ -627,9 +627,10 @@ struct ZooCopy {
       };
       medal(button,mode==Select || mode==Drag,false);
       medal(pasteButton,mode==Paste,true);
-      if(SDL_PointInRect(&mouse,&button)) bar(92,button.y,141,"Copy  (Ctrl+C)",cream);
-      else if(!clip.empty() && SDL_PointInRect(&mouse,&pasteButton)) bar(92,pasteButton.y,141,"Paste  (Ctrl+V)",cream);
+      if(!library && SDL_PointInRect(&mouse,&button)) bar(92,button.y,141,"Copy  (Ctrl+C)",cream);
+      else if(!library && !clip.empty() && SDL_PointInRect(&mouse,&pasteButton)) bar(92,pasteButton.y,141,"Paste  (Ctrl+V)",cream);
     }
+    if(library) {drawLibrary();return;}
     if(mode==Idle) return;
     std::string line;
     SDL_Color c=cream;

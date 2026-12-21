@@ -413,6 +413,7 @@ private:
       int terrain = -1;              // (Path: the lake it was, painted dirt)
       Fences::Edge edge;
       int fenceType = -1;            // (RemovedFence; Fence: the kind it replaced)
+      int fenceFacing = -1;          // side before replacement or removal
       float fenceLife = -1;          // (Fence: the replaced one's wear)
       PlacedObjects::Object object;  // (RemovedObject)
       float money = 0;
@@ -698,7 +699,7 @@ private:
     // rim's height (where its walls stand), not its sunken floor's - a wall
     // under the cursor, not two tiles nearer the viewer
     bool pickFence(int x, int y, float &wx, float &wy);
-    Fences::Edge nearestEdge(float wx, float wy) const;
+    Fences::Edge nearestEdge(float wx, float wy, int *facing = nullptr) const;
     ZooReader zooReader;           // Map file parser
 
     // Input handling

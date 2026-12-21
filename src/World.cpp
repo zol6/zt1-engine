@@ -1943,10 +1943,13 @@ static int sideUnder(int sx, int sy) {
   return sy <= 64 - sx ? 0 : 2;
 }
 
-Fences::Edge World::nearestEdge(float wx, float wy) const {
+Fences::Edge World::nearestEdge(float wx, float wy, int *facing) const {
   const int x64 = static_cast<int>(std::lround(wx * 64)), y64 = static_cast<int>(std::lround(wy * 64));
   const int tx = static_cast<int>(std::floor(x64 / 64.0)), ty = static_cast<int>(std::floor(y64 / 64.0));
-  return sideEdge(tx, ty, sideUnder(x64 - tx * 64, y64 - ty * 64));
+  const int side = sideUnder(x64 - tx * 64, y64 - ty * 64);
+  if (facing)
+    *facing = side;
+  return sideEdge(tx, ty, side);
 }
 
 void World::setFenceTool(int type) {
@@ -3907,7 +3910,7 @@ void World::layOriginalDrag(int x64, int y64) {
     for (auto &p : this->fences.preview)
       if (p.first == e)
         return;
-    this->fences.preview.push_back({e, this->fences.canPlace(e, this->worldMap)});
+    this->fences.preview.push_back({e, this->fences.canPlace(e, this->worldMap), side});
   };
   auto sign = [](int v) { return v > 0 ? 1 : v < 0 ? -1 : 0; };
   const int ax = this->pressTileX, ay = this->pressTileY, side = this->pressSide;
@@ -3996,11 +3999,19 @@ void World::layDrag(int vx, int vy) {
   this->fences.preview.clear();
   this->dragVertexX = vx;
   this->dragVertexY = vy;
+  // The press chooses which side of a run owns the fence. Carry that
+  // choice around a bend and mirror it on the opposite sides of a box.
+  const int px = this->pressVertexX, py = this->pressVertexY;
+  const int nearX = vx >= px ? 6 : 2, nearY = vy >= py ? 0 : 4;
+  const bool outward = pressSide == (pressEdge.alongX ? nearY : nearX);
+  bool xFirst = this->firstAxis != 1;
   auto add = [&](const Fences::Edge &e) {
     for (auto &p : this->fences.preview)
       if (p.first == e)
         return;
-    this->fences.preview.push_back({e, this->fences.canPlace(e, this->worldMap)});
+    const bool far = e.alongX ? e.y != py : e.x != px;
+    int side = (e.alongX ? nearY : nearX) ^ ((far == outward) ? 4 : 0);
+    this->fences.preview.push_back({e, this->fences.canPlace(e, this->worldMap), side});
   };
   // Along one grid line from (x0, y0) to (x1, y1)
   auto run = [&](int x0, int y0, int x1, int y1) {
@@ -4015,8 +4026,6 @@ void World::layDrag(int vx, int vy) {
       y0 = ny;
     }
   };
-  const int px = this->pressVertexX, py = this->pressVertexY;
-  bool xFirst = this->firstAxis != 1;
   switch (this->fenceMode) {
   case FenceMode::BendOther:
     xFirst = !xFirst;
@@ -4612,7 +4621,7 @@ void World::mouseMove(int x, int y) {
       this->dragMoved = true;
     if (dx == 0 && dy == 0) {
       this->fences.preview = {
-          {this->pressEdge, this->fences.canPlace(this->pressEdge, this->worldMap)}};
+          {this->pressEdge, this->fences.canPlace(this->pressEdge, this->worldMap), this->pressSide}};
       this->dragVertexX = vx;
       this->dragVertexY = vy;
     } else {
@@ -4620,8 +4629,9 @@ void World::mouseMove(int x, int y) {
     }
   } else {
     // The piece the cursor is over
-    Fences::Edge e = this->nearestEdge(wx, wy);
-    this->fences.preview = {{e, this->fences.canPlace(e, this->worldMap)}};
+    int side;
+    Fences::Edge e = this->nearestEdge(wx, wy, &side);
+    this->fences.preview = {{e, this->fences.canPlace(e, this->worldMap), side}};
   }
   this->hoverPrice = this->fencePreviewPrice();
 }
@@ -4798,6 +4808,7 @@ World::ToolResult World::bulldozeRectRelease() {
     UndoStep u{UndoStep::Kind::RemovedFence};
     u.edge = e;
     u.fenceType = !pc->gate && pc->tank < 0 ? pc->type : -1;
+    u.fenceFacing = pc->facing;
     u.money = this->removeFence(e);
     r.refund += u.money;
     if (u.fenceType >= 0)
@@ -4938,6 +4949,7 @@ World::ToolResult World::bulldozeClick(int x, int y) {
       UndoStep u{UndoStep::Kind::RemovedFence};
       u.edge = e;
       u.fenceType = pc && !pc->gate && pc->tank < 0 ? pc->type : -1;
+      u.fenceFacing = pc ? pc->facing : -1;
       r.refund = this->removeFence(e);
       u.money = r.refund;
       if (u.fenceType >= 0)
@@ -5377,7 +5389,7 @@ World::ToolResult World::mouseDown(int x, int y) {
   this->dragMoved = false;
   this->firstAxis = -1;
   this->fences.preview = {
-      {this->pressEdge, this->fences.canPlace(this->pressEdge, this->worldMap)}};
+      {this->pressEdge, this->fences.canPlace(this->pressEdge, this->worldMap), this->pressSide}};
   this->hoverPrice = this->fencePreviewPrice();
   return r;
 }
@@ -5499,13 +5511,15 @@ World::ToolResult World::mouseUp(int x, int y) {
       const Fences::Piece *was = this->fences.at(p.first);
       int oldType = was ? was->type : -1;
       float oldLife = was ? was->life : -1;
-      this->fences.place(p.first, this->fenceTool, this->dragCount, this->worldMap);
+      const int oldFacing = was ? was->facing : -1;
+      this->fences.place(p.first, this->fenceTool, this->dragCount, this->worldMap, p.facing);
       r.cost += cost;
       UndoStep u{UndoStep::Kind::Fence};
       u.edge = p.first;
       u.money = cost;
       u.fenceType = oldType;
       u.fenceLife = oldLife;
+      u.fenceFacing = oldFacing;
       this->recordUndo(u);
     } else if (this->fences.fit(p.first, this->worldMap) == Fences::Fit::Outside &&
                this->fences.outsideZooWall(p.first, this->worldMap)) {
@@ -5580,6 +5594,7 @@ World::UndoMoney World::undo() {
         if (u.fenceType >= 0) {
           // (it replaced another: that one back as it was)
           this->fences.setPieceType(u.edge, u.fenceType);
+          this->fences.orient(u.edge, this->worldMap, u.fenceFacing);
           if (u.fenceLife >= 0)
             this->fences.setLife(u.edge, u.fenceLife);
         } else {
@@ -5603,7 +5618,7 @@ World::UndoMoney World::undo() {
       break;
     case UndoStep::Kind::RemovedFence:
       if (!this->fences.at(u.edge) && this->fences.canPlace(u.edge, this->worldMap)) {
-        this->fences.place(u.edge, u.fenceType, 0, this->worldMap);
+        this->fences.place(u.edge, u.fenceType, 0, this->worldMap, u.fenceFacing);
         m.recycling -= u.money;
         fences = true;
       }
@@ -5706,6 +5721,7 @@ int World::confirmFenceRemoval() {
         UndoStep u{UndoStep::Kind::RemovedFence};
         u.edge = e;
         u.fenceType = !pc->gate && pc->tank < 0 ? pc->type : -1;
+        u.fenceFacing = pc->facing;
         u.money = this->removeFence(e);
         refund += u.money;
         if (u.fenceType >= 0)

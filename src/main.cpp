@@ -5161,6 +5161,93 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  if (std::getenv("ZT_FENCE_SIDE_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream log(outDir + "/sides.txt");
+    if (!world->loadBlank(56, 56))
+      return 1;
+    createHud(rm, world, 100000);
+    world->setView(gameViewRect(renderer), getUiTransform(renderer).scale);
+    world->centreOn(26, 26);
+    auto &f = world->getFences();
+    const auto &map = world->getMap();
+    const int type = f.typeIndex("chainlnk");
+    if (type < 0) return 2;
+    world->setFenceTool(type);
+    const float h = map.getTile(26, 26)->cornerHeight[0];
+    auto point = [&](float x, float y) {
+      SDL_Point p{};
+      world->pointToWindow(x, y, h, p.x, p.y);
+      // screenToWorld accepts a height within four logical pixels of flat ground.
+      p.y -= int(std::lround(4 * world->getCamera().zoom * getUiTransform(renderer).scale));
+      return p;
+    };
+    auto matches = [&](Fences::Edge edge, int side) {
+      const auto *piece = f.at(edge);
+      return piece && piece->facing == side && piece->ownerX == edge.x - (side == 2) &&
+             piece->ownerY == edge.y - (side == 4);
+    };
+    Features::fenceModes = true;
+    for (int side : {0, 4, 2, 6}) {
+      bool horizontal = side == 0 || side == 4;
+      auto pos = horizontal ? point(24.375f, side == 0 ? 24.125f : 23.875f)
+                            : point(side == 2 ? 25.875f : 26.125f, 26.375f);
+      Fences::Edge edge = horizontal ? Fences::Edge{true,24,24} : Fences::Edge{false,26,26};
+      world->mouseMove(pos.x, pos.y);
+      if (f.preview.size() != 1 || !(f.preview.front().first == edge) || f.preview.front().facing != side) {
+        for (const auto &p : f.preview)
+          log << "expected " << side << " got " << p.facing << " edge " << p.first.x << "," << p.first.y << std::endl;
+        return 3;
+      }
+      world->mouseDown(pos.x, pos.y);
+      world->mouseUp(pos.x, pos.y);
+      log << "click " << side << " got " << (f.at(edge) ? f.at(edge)->facing : -1) << std::endl;
+      if (!matches(edge, side)) return 4;
+      if (side == 4 || side == 6) {
+        world->undo();
+        if (!matches(edge, side ^ 4)) return 5;
+      }
+    }
+    for (int mode = 0; mode <= 4; ++mode) {
+      Features::fenceModes = mode != 4;
+      if (mode && mode < 4) world->cycleFenceMode(1);
+      const auto from = point(27.375f, 24.125f), to = point(31, 28);
+      world->mouseDown(from.x, from.y);
+      world->mouseMove(to.x, to.y);
+      const auto planned = f.preview;
+      log << "mode " << mode << " pieces " << planned.size() << std::endl;
+      if (planned.size() < 2) return 6;
+      world->mouseUp(to.x, to.y);
+      for (const auto &p : planned) {
+        if (p.facing < 0 || !matches(p.first, p.facing)) return 7;
+        if (mode == 3 && p.facing != (p.first.alongX ? (p.first.y == 24 ? 0 : 4) : (p.first.x == 27 ? 6 : 2)))
+          return 8;
+      }
+      world->undo();
+    }
+    Features::fenceModes = true;
+    const auto start = point(27.375f, 23.875f), end = point(31, 28);
+    world->mouseDown(start.x, start.y);
+    world->mouseMove(end.x, end.y);
+    const auto flipped = f.preview;
+    world->mouseUp(end.x, end.y);
+    if (flipped.size() != 16) return 11;
+    for (const auto &p : flipped) {
+      const auto &e = p.first;
+      const int inward = e.alongX ? (e.y == 24 ? 4 : 0) : (e.x == 27 ? 2 : 6);
+      if (p.facing != inward || !matches(e, inward)) return 12;
+    }
+    log << "reversed rectangle OK" << std::endl;
+    const auto path = outDir + "/orientation.zt1save";
+    if (!SaveGame::save(path, *world, g_sim, *g_hud, "freeform/ff01.scn") ||
+        !SaveGame::load(path, *world, g_sim, *g_hud))
+      return 9;
+    if (!matches({true,24,24},0) || !matches({false,26,26},2)) return 10;
+    for (const auto &p : flipped)
+      if (!matches(p.first, p.facing)) return 13;
+    log << "save/load OK" << std::endl;
+    return 0;
+  }
   if (std::getenv("ZT_STATUS_HOVER_CHECKS")) {
     std::filesystem::create_directories(outDir);
     std::ofstream log(outDir + "/hover.txt");

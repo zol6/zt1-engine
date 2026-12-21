@@ -280,7 +280,8 @@ public:
   Fit tileFit(int x, int y, const WorldMap &map, bool lakeOk = false) const;
   // A piece that can't go because it's outside the main zoo wall (on land)
   bool outsideZooWall(const Edge &e, const WorldMap &map) const;
-  void place(const Edge &e, int type, int drag, const WorldMap &map);
+  void place(const Edge &e, int type, int drag, const WorldMap &map, int facing = -1);
+  void orient(const Edge &e, const WorldMap &map, int facing);
   // The tank a wall is drawn with: its own, or of two sharing it the one
   // it's the back wall of (from the other it's the front: one face)
   int drawnWith(const Edge &e, const Piece &p, const WorldMap &map, const WorldRenderer &view) const;
@@ -689,7 +690,13 @@ public:
   Animation *selectArrow = nullptr;
 
   // The placement preview: edges and whether they can be built
-  std::vector<std::pair<Edge, bool>> preview;
+  // A grid edge alone loses which of its two neighbouring tiles was picked.
+  struct Preview {
+    Edge first;
+    bool second;
+    int facing = -1;
+  };
+  std::vector<Preview> preview;
   int previewType = -1;
   bool deleting = false; // the preview is the bulldozer's piece (red)
 
@@ -752,7 +759,7 @@ private:
 
   void edgeGeometry(const Edge &e, const Piece &p, const WorldMap &map, int &ax,
                     int &ay, int &bx, int &by, int &h0, int &h1) const;
-  static Piece ownerFor(const Edge &e, const WorldMap &map);
+  static Piece ownerFor(const Edge &e, const WorldMap &map, int facing = -1);
   void makeTank(Exhibit &ex, WorldMap &map);
   // A tank gone: its ground back as it was (Features::tankGroundBack; off:
   // the hole stays, as the original)

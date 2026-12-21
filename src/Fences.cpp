@@ -678,20 +678,27 @@ const Fences::Piece *Fences::at(const Edge &e) const {
   return it == this->edges.end() ? nullptr : &it->second;
 }
 
-// New pieces stand on the side of the tile above a horizontal edge (facing
-// south) or right of a vertical one (facing west), as the map's do
-Fences::Piece Fences::ownerFor(const Edge &e, const WorldMap &map) {
+// Keep the side and its owner tile together. At the map boundary only
+// one owner exists. Unspecified sides keep the map generator defaults.
+Fences::Piece Fences::ownerFor(const Edge &e, const WorldMap &map, int facing) {
   Piece p;
-  if (e.alongX) {
-    p.ownerX = e.x;
-    p.ownerY = e.y > 0 ? e.y - 1 : e.y;
-    p.facing = e.y > 0 ? 4 : 0;
-  } else {
-    p.ownerY = e.y;
-    p.ownerX = e.x < map.getWidth() ? e.x : e.x - 1;
-    p.facing = e.x < map.getWidth() ? 6 : 2;
-  }
+  if (e.alongX)
+    p.facing = e.y == 0 || (facing == 0 && e.y < map.getHeight()) ? 0 : 4;
+  else
+    p.facing = e.x >= map.getWidth() || (facing == 2 && e.x > 0) ? 2 : 6;
+  p.ownerX = e.x - (p.facing == 2);
+  p.ownerY = e.y - (p.facing == 4);
   return p;
+}
+
+void Fences::orient(const Edge &e, const WorldMap &map, int facing) {
+  auto it = edges.find(e);
+  if (it == edges.end() || facing < 0 || it->second.tank >= 0)
+    return;
+  const Piece owner = ownerFor(e, map, facing);
+  it->second.facing = owner.facing;
+  it->second.ownerX = owner.ownerX;
+  it->second.ownerY = owner.ownerY;
 }
 
 bool Fences::insideZoo(int x, int y) const {
@@ -791,7 +798,7 @@ bool Fences::replaceable(const Piece &p, int type) const {
   return !this->typeList[type].zooWall && !this->typeList[type].tankArt[1][0];
 }
 
-void Fences::place(const Edge &e, int type, int drag, const WorldMap &map) {
+void Fences::place(const Edge &e, int type, int drag, const WorldMap &map, int facing) {
   sharedPortalCache.clear();
   if (auto have = this->edges.find(e); have != this->edges.end()) {
     // Over one already: replaced by a new one of this kind (a gate stays a
@@ -799,6 +806,8 @@ void Fences::place(const Edge &e, int type, int drag, const WorldMap &map) {
     if (!replaceable(have->second, type))
       return;
     have->second.type = type;
+    if (!have->second.gate)
+      orient(e, map, facing);
     have->second.life = static_cast<float>(this->typeList[type].life);
     have->second.period = 0; // (a new piece: its own decay time, 0x5b391c)
     have->second.order = this->placed++;
@@ -809,7 +818,7 @@ void Fences::place(const Edge &e, int type, int drag, const WorldMap &map) {
   }
   if (!this->canPlace(e, map))
     return;
-  Piece p = ownerFor(e, map);
+  Piece p = ownerFor(e, map, this->typeList[type].tank ? -1 : facing);
   p.type = type;
   p.life = static_cast<float>(this->typeList[type].life);
   p.order = this->placed++;
@@ -4025,8 +4034,9 @@ void Fences::collect(const WorldRenderer &view, const WorldMap &map,
   }
   if (this->previewType >= 0)
     for (const auto &pv : this->preview) {
-      Piece p = ownerFor(pv.first, map);
-      if(this->deleting)if(const Piece *placed=this->at(pv.first))p=*placed;
+      Piece p = ownerFor(pv.first, map, this->typeList[this->previewType].tank ? -1 : pv.facing);
+      if (const Piece *placed = this->at(pv.first); placed && (this->deleting || placed->gate || pv.facing < 0))
+        p = *placed;
       p.type = this->previewType;
       add(pv.first, p, this->previewType, true,
           pv.second ? SDL_Color{0, 255, 0, 255}

@@ -40,6 +40,7 @@
 #include "Utils.hpp"
 #include "Window.hpp"
 #include "World.hpp"
+#include "Management.hpp"
 #include "SpriteDatabase.hpp"
 #include "SpriteManager.hpp"
 #include "DevConsole.hpp"
@@ -741,7 +742,11 @@ static void undoAndBook() {
     g_sim.earn(ZooSim::Recycling, m.recycling);
 }
 
+#include "ManagementPanel.inl"
+
 static void createHud(ResourceManager *rm, World *world, int startingCash) {
+  Management::state = {};
+  Management::panel = {};
   destroyHud();
   // The HUD and its panels, as the original's in-game screen
   g_hud = g_nextHud ? g_nextHud
@@ -999,7 +1004,7 @@ static void drawHud(SDL_Renderer *renderer, ResourceManager *rm) {
   if (g_widescreen) {
     SDL_Rect rect = hudLayoutRect(renderer, t);
     drawUiScaled(renderer, rm, t,
-                 [&](SDL_Renderer *r) { g_hud->draw(r, &rect); });
+                 [&](SDL_Renderer *r) { g_hud->draw(r, &rect); Management::panel.draw(r,rm,rect); });
     if (g_hud->hasPopup())
       drawUiScaled(renderer, rm, t,
                    [&](SDL_Renderer *r) { g_hud->drawPopup(r, &rect); });
@@ -1017,6 +1022,7 @@ static void drawHud(SDL_Renderer *renderer, ResourceManager *rm) {
     SDL_SetRenderViewport(r, &viewport);
     SDL_Rect layoutRect = {0, 0, UI_LAYOUT_W, UI_LAYOUT_H};
     g_hud->draw(r, &layoutRect);
+    Management::panel.draw(r,rm,layoutRect);
     SDL_SetRenderViewport(r, nullptr);
   });
   // A drop-down list goes over everything, text included
@@ -3078,7 +3084,13 @@ static UiAction hudInputs(SDL_Renderer *renderer, std::vector<Input> inputs);
 // A frame's input in a game: the HUD first, then the map - but not a click
 // that landed on the interface (decided before the HUD handled it: a
 // window's X closes it, and the click mustn't then reach the tool held)
-static UiAction gameInputs(SDL_Renderer *renderer, ResourceManager *rm, const std::vector<Input> &inputs) {
+static UiAction gameInputs(SDL_Renderer *renderer, ResourceManager *rm, const std::vector<Input> &events) {
+  std::vector<Input> inputs;
+  const auto transform = hudTransform(renderer);
+  for (const auto &event : events) {
+    if (!Management::panel.handle(event,transform)) inputs.push_back(event);
+    else if (event.event == InputEvent::CURSOR_MOVE) g_world->hoverOff();
+  }
   bool dialogBefore = g_hud->hasDialog();
   g_uiClicks.clear();
   UiTransform ut = hudTransform(renderer);
@@ -9079,6 +9091,72 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       SDL_Log("[ViewSave] animal %s at %.1f,%.1f exhibit %d escaped %d", m.name.c_str(), m.x, m.y, m.exhibit,
               static_cast<int>(m.escaped));
     capture("save_view");
+    if (std::getenv("ZT_MANAGEMENT_CHECKS")) {
+      auto click = [&](int x,int y,InputEvent event=InputEvent::LEFT_CLICK) {
+        auto t=hudTransform(renderer);
+        Input in{}; in.type=InputType::POSITIONED; in.event=event;
+        in.x=int(x*t.scale+t.offsetX); in.y=int(y*t.scale+t.offsetY);
+        in.position={in.x,in.y};
+        gameInputs(renderer,rm,{in});
+      };
+      std::ofstream report(outDir+"/management.txt");
+      for(int id:{1000,1001,1005}) {
+        auto *e=g_hud->getElementById(id);
+        if(!e) return 41;
+        report<<id<<" y="<<e->getLastRect().y<<std::endl;
+      }
+      click(25,80);
+      for(int i=0;i<6;i++) click(97,99+i*34);
+      auto &p=Management::panel;
+      report<<"open "<<Management::state.open<<" exhibits "<<p.rows.size()<<std::endl;
+      for(bool on:Management::state.enabled) if(!on) return 42;
+      const auto start=SDL_GetTicks();
+      while(SDL_GetTicks()-start<550) {
+        world->draw(renderer);
+        drawHud(renderer,rm);
+        SDL_RenderPresent(renderer);
+      }
+      if(p.fps<=0) return 49;
+      capture("management");
+      click(p.table.x+272,p.table.y+38);
+      if(p.sort!=3) return 43;
+      for(size_t i=1;i<p.rows.size();i++) if(p.rows[i].values[2]>p.rows[i-1].values[2]) return 44;
+      auto &staff=world->getStaff();
+      for(auto &m:staff.members()) {
+        auto assigned=m.exhibits;
+        g_hud->showStaff(m.id);
+        for(int y=330;y<540;y+=8) for(int x=350;x<850;x+=12) {
+          float wx,wy;
+          auto t=hudTransform(renderer);
+          std::vector<std::pair<int,int>> route;
+          if(!world->groundAt(int(x*t.scale+t.offsetX),int(y*t.scale+t.offsetY),wx,wy) ||
+             !staff.testRoute(int(m.x),int(m.y),int(wx),int(wy),world->getMap(),world->getFences(),route))
+            continue;
+          click(x,y,InputEvent::RIGHT_CLICK);
+          if(Management::state.target!=m.id) continue;
+          report<<"walk "<<m.name<<" points "<<m.path.size()<<std::endl;
+          if(m.exhibits!=assigned || m.path.empty()) return 45;
+          const auto oldPath=m.path;
+          if(staff.walkTo(m.id,-1,-1,world->getMap(),world->getFences()) || m.path!=oldPath) return 48;
+          capture("management_move");
+          auto goal=oldPath.back();
+          report<<"from "<<m.x<<","<<m.y<<" goal "<<goal.first<<","<<goal.second<<std::endl;
+          int steps=0;
+          while(std::hypot(m.x-goal.first,m.y-goal.second)>.1f && steps++<12000)
+            staff.update(.05f,world->getMap(),world->getFences());
+          report<<"arrived in steps "<<steps<<" fps "<<p.fps<<std::endl;
+          report<<"end "<<m.x<<","<<m.y<<" at "<<m.pathAt<<" of "<<m.path.size()<<std::endl;
+          if(steps>12000 || m.exhibits!=assigned) return 50;
+          click(25,80);
+          click(25,127);
+          capture("management_adopt");
+          report<<"adoption "<<g_hud->isPanelOpen(3)<<std::endl;
+          return g_hud->isPanelOpen(3)?0:46;
+        }
+        break;
+      }
+      return 47;
+    }
     // ours: a check. ZT_VIEW_EXHIBIT=<id>[,<zoom>]: the view centred on that
     // exhibit (or tank) in each of the four turns, each drawn with the day
     // and night lighting off, at noon and at midnight (exhibit<id>_r<turn>_

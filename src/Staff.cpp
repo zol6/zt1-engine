@@ -3323,11 +3323,25 @@ bool Staff::walkTo(int id, int x, int y, const WorldMap &map, const Fences &fenc
   Member *m = this->member(id);
   if (!m)
     return false;
-  m->job = Job::None;
-  m->playsLeft = 0;
-  m->walksLeft = 0;
-  m->workCheck = 30.0f; // (not straight off to other work)
-  return findPath(*m, x, y, map, fences, x + 0.5f, y + 0.5f);
+  if (!map.getTile(x, y) || typeList[m->type].kind == Kind::Helicopter ||
+      m->tank >= 0 || m->climbing || m->showTank >= 0 || id == carried ||
+      m->job == Job::Catch || m->job == Job::Flee)
+    return false;
+  // Plan first. A rejected destination must not cancel work or change layers.
+  Member plan = *m;
+  if (!findPath(plan, x, y, map, fences, x + 0.5f, y + 0.5f))
+    return false;
+  for (auto &entry : work)
+    if (entry.id == m->workEntry) entry.holder = -1;
+  plan.workEntry = -1;
+  plan.job = Job::None;
+  plan.visit = plan.jobItem = plan.jobAnimal = -1;
+  plan.steps.clear();
+  plan.playsLeft = plan.walksLeft = 0;
+  plan.idleLeft = 0;
+  plan.workCheck = 0;
+  *m = std::move(plan);
+  return true;
 }
 
 // ----------------------------------------------------------------------------

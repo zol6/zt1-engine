@@ -341,6 +341,8 @@ public:
   // kind (cIsElectrified), not a gate, its wear still above cDecayedLife
   bool liveElectric(const Edge &e) const;
   bool broken(const Edge &e) const;
+  void edgeGeometry(const Edge &e, const Piece &p, const WorldMap &map, int &ax,
+                    int &ay, int &bx, int &by, int &h0, int &h1) const;
   // Gates open for approaching staff and close afterwards, using the
   // frame count and timing of their own artwork.
   void updateGates(float seconds, const std::function<bool(const Edge &)> &someoneNear);
@@ -763,8 +765,7 @@ private:
   WorldMap *mapEdit = nullptr; // the map tanks sink into
   uint64_t edgeVersion = 0; // addition: invalidate terrain only when fence edges change
 
-  void edgeGeometry(const Edge &e, const Piece &p, const WorldMap &map, int &ax,
-                    int &ay, int &bx, int &by, int &h0, int &h1) const;
+
   static Piece ownerFor(const Edge &e, const WorldMap &map, int facing = -1);
   void makeTank(Exhibit &ex, WorldMap &map);
   // A tank gone: its ground back as it was (Features::tankGroundBack; off:

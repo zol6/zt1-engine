@@ -1,4 +1,6 @@
 #include "World.hpp"
+#include "Management.hpp"
+static void drawManagementMap(World &, SDL_Renderer *);
 #include "Celebrations.hpp"
 #include "SaveGame.hpp"
 #include "EngineScripts.hpp"
@@ -1420,6 +1422,7 @@ void World::draw(SDL_Renderer *renderer) {
   // (debug) over the objects, so blocked tiles under rocks show
   if (this->debugPaths)
     this->drawPathDebug(renderer);
+  drawManagementMap(*this, renderer);
 
   // Render entities layer (same zoom-centred origin as the terrain)
   // Birds over the map's objects
@@ -1988,6 +1991,112 @@ void World::setFenceTool(int type) {
 // The path debug overlay: blocked tiles red; each staff member's A* tiles
 // lit in its own colour, the straightened route it walks as a line, its
 // goal tile outlined
+// Draw at the same zoom and viewport as the world, below every HUD panel.
+static void drawManagementMap(World &world, SDL_Renderer *r) {
+  using namespace Management;
+  auto &s = state;
+  s.missingPath=false;
+  if (!s.enabled[Routes] && !s.enabled[Move] && !s.enabled[Condition] && !s.enabled[Doors]) return;
+  auto &map = world.getMap();
+  auto &view = world.getRenderer();
+  auto point = [&](float x, float y, float h) {
+    SDL_FPoint p;
+    float depth;
+    view.worldToScreenF(x,y,h,p.x,p.y,depth);
+    return p;
+  };
+  auto ground = [&](float x, float y) {
+    const auto *tile = map.getTile(int(x),int(y));
+    return point(x,y,tile ? float(tile->height) : 0.f);
+  };
+  auto color = [&](int red,int green,int blue) { SDL_SetRenderDrawColor(r,red,green,blue,255); };
+  auto line = [&](SDL_FPoint a,SDL_FPoint b,int width) {
+    for(int k=0;k<width;++k) SDL_RenderLine(r,a.x,a.y-k,b.x,b.y-k);
+  };
+  auto marker = [&](int x,int y,bool warning) {
+    auto p = ground(x+.5f,y+.5f);
+    if(warning) color(244,44,28); else color(255,215,35);
+    SDL_FPoint corners[] = {ground(x,y),ground(x+1,y),ground(x+1,y+1),ground(x,y+1),ground(x,y)};
+    for(int i=0;i<4;i++) line(corners[i],corners[i+1],2);
+    if(warning) {
+      for(int k=0;k<16;k++) SDL_RenderLine(r,p.x-k/2,p.y-22+k,p.x+k/2,p.y-22+k);
+      color(255,255,225);
+      SDL_RenderLine(r,p.x,p.y-18,p.x,p.y-13);
+      SDL_RenderLine(r,p.x,p.y-10,p.x,p.y-9);
+    } else {
+      SDL_RenderLine(r,p.x,p.y,p.x,p.y-30);
+      for(int k=0;k<10;++k) SDL_RenderLine(r,p.x,p.y-30+k,p.x+14-abs(5-k)*2,p.y-30+k);
+    }
+  };
+  if(s.enabled[Condition]) {
+    const auto &f = world.getFences();
+    for(const auto &[e,p]:f.pieces()) {
+      if(p.type<0 || p.type>=int(f.types().size())) continue;
+      const auto &type=f.types()[p.type];
+      int ax,ay,bx,by,h0,h1;
+      f.edgeGeometry(e,p,map,ax,ay,bx,by,h0,h1);
+      auto a=point(ax,ay,h0), b=point(bx,by,h1);
+      color(34,31,20);
+      line(a,b,5);
+      a.y--; b.y--;
+      if(type.zooWall || type.indestructible || p.tank>=0) color(180,184,185);
+      else if(f.broken(e)) color(255,55,43);
+      else if(f.worn(e)) color(255,193,35);
+      else color(91,232,100);
+      line(a,b,3);
+    }
+  }
+  if(s.enabled[Doors]) {
+    auto &guests=world.getGuests();
+    for(const auto &o:world.getObjects().objects()) {
+      if(o.fence || o.className!="building") continue;
+      const auto doors=guests.doorTiles(o);
+      if(std::any_of(doors.begin(),doors.end(),[&](auto d){return guests.canWalk(d.first,d.second);})) continue;
+      for(auto [x,y]:doors) {
+        marker(x,y,true);
+        if(s.hoverX==x && s.hoverY==y) s.missingPath=true;
+      }
+    }
+  }
+  if(s.enabled[Routes] || s.enabled[Move]) {
+    for(const auto &m:world.getStaff().members()) {
+      const bool active=s.enabled[Move] && (m.id==s.selected || m.id==s.target);
+      auto a=ground(m.x,m.y);
+      if(active) {
+        color(255,220,38);
+        SDL_FPoint ring[]={{a.x-12,a.y},{a.x,a.y-6},{a.x+12,a.y},{a.x,a.y+6},{a.x-12,a.y}};
+        SDL_RenderLines(r,ring,5);
+      }
+      if(!active && !s.enabled[Routes]) continue;
+      for(size_t i=m.pathAt;i<m.path.size();++i) {
+        auto [x,y]=m.path[i];
+        auto b=ground(x,y);
+        color(22,41,38); line(a,b,3);
+        if(active) color(255,243,156);
+        else if(m.job==Staff::Job::Fence) color(104,255,104);
+        else if(m.job==Staff::Job::Visit && m.phase!=4 && m.phase!=5 && m.feedAnimal>=0) color(255,200,30);
+        else color(67,239,255);
+        line(a,b,2);
+        if(i+1==m.path.size()) {
+          float dx=b.x-a.x,dy=b.y-a.y,len=std::hypot(dx,dy);
+          if(len>1.f) {
+            dx/=len;dy/=len;
+            for(float side:{-4.f,4.f})
+              line(b,{b.x-8*dx+side*dy,b.y-8*dy-side*dx},2);
+          }
+        }
+        a=b;
+      }
+    }
+    if(s.enabled[Move] && s.target>=0) {
+      auto *m=world.getStaff().member(s.target);
+      if(!m || (SDL_GetTicks()>s.until && (m->pathAt>=m->path.size() || m->goalX!=s.gx || m->goalY!=s.gy)))
+        s.target=-1;
+      else marker(s.gx,s.gy,false);
+    }
+  }
+}
+
 void World::drawPathDebug(SDL_Renderer *renderer) {
   auto corner = [&](float vx, float vy) {
     const MapTile *t = this->worldMap.getTile(static_cast<int>(std::floor(vx)),

@@ -250,6 +250,10 @@ UiGameScreen::UiGameScreen(ResourceManager *resource_manager,
     SDL_Log("[GameScreen] %s not found", mainLayout.c_str());
     return;
   }
+  // Reserve the slot immediately above Adopt Animals for Zoo Management.
+  mainReader->set("buyanimal", "y", "107");
+  mainReader->set("buyobject", "y", "155");
+  mainReader->set("buy staff", "y", "201");
   int mainLayer = mainReader->getInt("layoutinfo", "layer", 2);
   this->hud = new UiLayout(mainReader, resource_manager);
   // addition: borrow the complete native Date text role, including localized

@@ -5161,6 +5161,92 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  if (std::getenv("ZT_FENCE_BLEND_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream log(outDir + "/blend.txt");
+    if (!world->loadBlank(56, 56)) return 1;
+    auto &view = world->getRenderer();
+    auto &map = world->getMap();
+    auto &fences = world->getFences();
+    const int type = fences.typeIndex("chainlnk");
+    if (type < 0) return 2;
+    int w = 0, h = 0;
+    SDL_GetCurrentRenderOutputSize(renderer, &w, &h);
+    SDL_SetRenderScale(renderer, 1, 1);
+    view.getCamera().zoom = 1;
+    view.getCamera().screenCenterX = w / 2;
+    view.getCamera().screenCenterY = h / 2;
+    auto draw = [&]() {
+      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+      SDL_RenderClear(renderer);
+      view.renderTerrain(renderer, map, SpriteDatabase::get());
+      SDL_FlushRenderer(renderer);
+      std::vector<Uint32> pixels(w * h);
+      if (ZT_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_RGBA8888, pixels.data(), w * 4))
+        pixels.clear();
+      return pixels;
+    };
+    auto paint = [&](int outside, int inside) {
+      for (int y = 0; y < 56; ++y)
+        for (int x = 0; x < 56; ++x)
+          map.getTileMutable(x,y)->terrainType = (x >= 26 && x < 30 && y >= 26 && y < 30) ? inside : outside;
+      map.touch();
+    };
+    std::vector<Fences::Edge> edges;
+    for (int i = 26; i < 30; ++i)
+      for (int k : {26, 30}) {
+        edges.push_back({true, i, k});
+        edges.push_back({false, k, i});
+      }
+    for (int rotation = 0; rotation < 4; ++rotation) {
+      view.rotateView(1);
+      view.centreOnWorld(28, 28, map.getTile(28,28)->height);
+      paint(1,1);
+      const auto savannah = draw();
+      for (const auto &edge : edges) fences.place(edge, type, 1, map);
+      paint(9,9);
+      const auto water = draw();
+      paint(1,9);
+      Features::fenceTerrain = false;
+      const auto mixed = draw();
+      Features::fenceTerrain = true;
+      const auto sharp = draw();
+      if (sharp.empty() || water.empty() || savannah.empty() || mixed.empty()) return 3;
+      int changed = 0, leaks = 0;
+      for (size_t i = 0; i < sharp.size(); ++i) {
+        changed += sharp[i] != mixed[i];
+        leaks += sharp[i] != water[i] && sharp[i] != savannah[i];
+      }
+      log << "rotation " << rotation << " changed=" << changed << " mixed pixels behind fence=" << leaks << std::endl;
+      if (!changed || leaks) return 4;
+      for (const auto &edge : edges) fences.remove(edge, map, false);
+      if (draw() != mixed) return 5;
+    }
+    log << "restored original blend after removal" << std::endl;
+    // One segment on an otherwise open edge. No terrain edit or camera
+    // movement should be needed to invalidate the previously rendered ground.
+    paint(1,0);
+    const auto open = draw();
+    const Fences::Edge edge{true, 27, 26};
+    fences.place(edge, type, 2, map);
+    const auto partial = draw();
+    if (open.empty() || partial.empty() || partial == open || !fences.at(edge)) return 6;
+    int changed = 0;
+    for (size_t i = 0; i < partial.size(); ++i)
+      changed += partial[i] != open[i];
+    for (const auto &other : edges)
+      if (!(other == edge)) fences.place(other, type, 3, map);
+    const auto closed = draw();
+    int total = 0;
+    if (closed.empty()) return 7;
+    for (size_t i = 0; i < closed.size(); ++i)
+      total += closed[i] != open[i];
+    log << "one segment changed=" << changed << " full perimeter=" << total << std::endl;
+    if (changed >= total) return 8;
+    for (const auto &other : edges) fences.remove(other, map, false);
+    if (draw() != open) return 9;
+    return 0;
+  }
   if (std::getenv("ZT_FENCE_SIDE_CHECKS")) {
     std::filesystem::create_directories(outDir);
     std::ofstream log(outDir + "/sides.txt");

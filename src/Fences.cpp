@@ -413,6 +413,7 @@ void Fences::clear() {
   sharedPortalCache.clear();
   keptTanks.reset();
   this->edges.clear();
+  ++edgeVersion;
   this->wallBehind.clear();
   this->exhibitList.clear();
   this->filterList.clear();
@@ -824,6 +825,7 @@ void Fences::place(const Edge &e, int type, int drag, const WorldMap &map, int f
   p.order = this->placed++;
   p.drag = drag;
   this->edges[e] = p;
+  ++edgeVersion;
 }
 
 int Fences::exhibitAt(int x, int y) const {
@@ -1063,6 +1065,7 @@ void Fences::remove(const Edge &e, WorldMap &map, bool wholeTank) {
     }
   }
   this->edges.erase(e);
+  ++edgeVersion;
   (void)map;
 }
 

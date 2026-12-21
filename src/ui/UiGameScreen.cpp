@@ -66,6 +66,7 @@ static std::string extrasLabel(const std::string &name) {
       {"clearunusedfood", "Clear unused food"},
       {"sexicons", "Animal sex icons"},
       {"familytree", "Family Tree"},
+      {"fenceterrain", "Terrain at fences"},
       {"staffpaths", "Staff on paths"},  {"smoothroutes", "Smooth walking"},
       {"maptooltips", "Map hints"},      {"elevatedpaths", "Raised paths"},
       {"pathmodes", "Path modes"},       {"hotkeys", "Extra hotkeys"},   {"wheelzoom", "Wheel zoom"},

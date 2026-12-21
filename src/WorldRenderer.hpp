@@ -10,6 +10,8 @@
 #include <set>
 #include <vector>
 
+class Fences;
+
 // ============================================================================
 // WORLD RENDERER - Original ZT1 Engine Architecture
 // ============================================================================
@@ -43,6 +45,7 @@ public:
   void worldToViewVertex(int x, int y, int &pu, int &pv) const;
 
   // Render terrain layer
+  void setTerrainFences(const Fences *fences) { terrainFences = fences; }
   void renderTerrain(SDL_Renderer *renderer, const WorldMap &map,
                      SpriteDatabase &spriteDB);
   // Some tiles' ground again, over what's been drawn since (a tank's pit
@@ -195,6 +198,8 @@ private:
     uint8_t alpha[4]; // per TileCorner
   };
   struct TerrainCache {
+    const Fences *fences = nullptr;
+    uint64_t edgeRevision = 0;
     const WorldMap *map = nullptr;
     uint32_t generation = 0;
     std::vector<float> cornerLight;      // 4 per tile, per TileCorner
@@ -202,6 +207,7 @@ private:
     std::vector<uint32_t> overlayStart;  // per tile, into overlays (+1 end)
     std::vector<TileOverlay> overlays;   // terrain blends painted on top
   } cache;
+  const Fences *terrainFences = nullptr;
   void rebuildCache(const WorldMap &map, SpriteDatabase &spriteDB);
 
   // Triangles for one draw diagonal, grouped so each texture is drawn once:

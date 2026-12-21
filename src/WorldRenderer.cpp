@@ -1,4 +1,6 @@
 #include "WorldRenderer.hpp"
+#include "Fences.hpp"
+#include "Features.hpp"
 #include "ArtScaler.hpp"
 #include "RenderSettings.hpp"
 #include <SDL3/SDL.h>
@@ -577,6 +579,21 @@ void WorldRenderer::rebuildCache(const WorldMap &map, SpriteDatabase &spriteDB) 
   cache.overlayStart.assign(static_cast<size_t>(W) * H + 1, 0);
   cache.overlays.clear();
 
+  // addition: mark the actual edges at each vertex once per rebuild. Neither
+  // fence facing nor the camera affects which terrain samples cross a fence.
+  enum : uint8_t { North = 1, East = 2, South = 4, West = 8 };
+  std::vector<uint8_t> walls;
+  if (cache.fences && !cache.fences->pieces().empty()) {
+    walls.resize(size_t(W + 1) * (H + 1));
+    for (const auto &[e, piece] : cache.fences->pieces()) {
+      if (e.x < 0 || e.y < 0 || e.x + int(e.alongX) > W || e.y + int(!e.alongX) > H)
+        continue;
+      const size_t start = size_t(e.y) * (W + 1) + e.x;
+      walls[start] |= e.alongX ? East : South;
+      walls[start + (e.alongX ? 1 : W + 1)] |= e.alongX ? West : North;
+    }
+  }
+
   // World vertex (vx, vy) of tile corner c, relative to the tile
   static const int cdx[4] = {0, 1, 1, 0}; // X0Y0, X1Y0, X1Y1, X0Y1
   static const int cdy[4] = {0, 0, 1, 1};
@@ -610,6 +627,9 @@ void WorldRenderer::rebuildCache(const WorldMap &map, SpriteDatabase &spriteDB) 
       bool ownBlends = spriteDB.terrainBlends(tile->terrainType);
       for (int c = 0; c < 4; c++) {
         int vx = x + cdx[c], vy = y + cdy[c];
+        const auto barriers = walls.empty() ? 0 : walls[size_t(vy) * (W + 1) + vx];
+        const bool blockX = barriers & (y < vy ? North : South);
+        const bool blockY = barriers & (x < vx ? West : East);
         int myH = tile->cornerHeight[c];
         float nx = 0, ny = 0, nz = 0;
         int blendCount = 0;
@@ -624,6 +644,10 @@ void WorldRenderer::rebuildCache(const WorldMap &map, SpriteDatabase &spriteDB) 
               const float *n = &fn[(static_cast<size_t>(oy) * W + ox) * 3];
               nx += n[0]; ny += n[1]; nz += n[2];
             }
+            // Split texture weights, not the lighting normals above. A
+            // diagonal sample must not leak around a fence end or corner.
+            if (barriers && ((ox != x && blockX) || (oy != y && blockY) || (ox != x && oy != y)))
+              continue;
             if (o->terrainType < NUM_TERRAIN_TYPES &&
                 spriteDB.terrainBlends(o->terrainType)) {
               typeCount[o->terrainType]++;
@@ -691,8 +715,15 @@ void WorldRenderer::renderTerrain(SDL_Renderer *renderer, const WorldMap &map,
 
   mapWidthCache = mapWidth;
   mapHeightCache = mapHeight;
-  if (cache.map != &map || cache.generation != map.getGeneration())
+  const Fences *barriers = Features::fenceTerrain ? terrainFences : nullptr;
+  const uint64_t revision = barriers ? barriers->edgeRevision() : 0;
+  if (cache.map != &map || cache.generation != map.getGeneration() ||
+      cache.fences != barriers || cache.edgeRevision != revision) {
+    cache.fences = barriers;
+    cache.edgeRevision = revision;
+    replay.valid = false;
     rebuildCache(map, spriteDB);
+  }
 
   // ours: the whole ground as it was last drawn, while nothing it's made
   // from has changed - the same calls again (TerrainReplay)

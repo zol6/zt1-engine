@@ -85,6 +85,7 @@ World::World(ResourceManager *resourceManager)
   ZT_MEMORY_CONTEXT(MemoryOwner::World);
 
   shows.init(this, resourceManager);
+  worldRenderer.setTerrainFences(&fences);
 
   // Initialize sprite systems
   SpriteDatabase::get().init(resourceManager);

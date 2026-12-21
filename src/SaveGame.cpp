@@ -1874,6 +1874,7 @@ bool SaveGame::getWorld(void *in, World &world, uint32_t version) {
   f.mapRef = &map;
   f.mapEdit = &map;
   f.edges.clear();
+  ++f.edgeVersion;
   for (uint32_t n = i.count(); n > 0 && !i.bad; n--) {
     Fences::Edge e = getEdge(i);
     Fences::Piece p;

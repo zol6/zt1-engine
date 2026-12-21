@@ -242,6 +242,7 @@ public:
   int typeIndex(const std::string &key) const;
   const Piece *at(const Edge &e) const;
   const std::map<Edge, Piece> &pieces() const { return this->edges; }
+  uint64_t edgeRevision() const { return edgeVersion; }
   // The pieces standing behind another on the same edge (wallBehind): the
   // original keeps both as entities, so both count where it counts fences
   const std::map<Edge, Piece> &piecesBehind() const { return this->wallBehind; }
@@ -756,6 +757,7 @@ private:
   int entranceX = -1, entranceY = -1;
   const WorldMap *mapRef = nullptr;
   WorldMap *mapEdit = nullptr; // the map tanks sink into
+  uint64_t edgeVersion = 0; // addition: invalidate terrain only when fence edges change
 
   void edgeGeometry(const Edge &e, const Piece &p, const WorldMap &map, int &ax,
                     int &ay, int &bx, int &by, int &h0, int &h1) const;

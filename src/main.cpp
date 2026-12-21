@@ -9100,6 +9100,27 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
         gameInputs(renderer,rm,{in});
       };
       std::ofstream report(outDir+"/management.txt");
+      std::ofstream access(outDir+"/access.txt");
+      for(const auto &o:world->getObjects().objects()) {
+        if(o.fence || o.className!="building") continue;
+        auto doors=world->getGuests().doorTiles(o);
+        if(doors.empty()) continue;
+        int ex=world->getFences().exhibitAt(int(o.x),int(o.y));
+        int total=0,reachable=0;
+        std::string name;
+        for(const auto &m:world->getAnimals().members()) if(ex>=0 && m.exhibit==ex) {
+          ++total;
+          name=m.name;
+          std::vector<std::pair<int,int>> path;
+          for(auto [x,y]:doors)
+            if(world->getAnimals().testRoute(m.id,x,y,world->getMap(),world->getFences(),path)) {
+              ++reachable;
+              break;
+            }
+        }
+        access<<o.typeName<<" guest="<<world->getGuests().needsGuestPath(PlacedObjects::fileOf(o))
+              <<" "<<name<<" routes="<<reachable<<"/"<<total<<std::endl;
+      }
       for(int id:{1000,1001,1005}) {
         auto *e=g_hud->getElementById(id);
         if(!e) return 41;

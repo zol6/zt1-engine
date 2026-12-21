@@ -2050,6 +2050,7 @@ static void drawManagementMap(World &world, SDL_Renderer *r) {
     auto &guests=world.getGuests();
     for(const auto &o:world.getObjects().objects()) {
       if(o.fence || o.className!="building") continue;
+      if(!guests.needsGuestPath(PlacedObjects::fileOf(o))) continue;
       const auto doors=guests.doorTiles(o);
       if(std::any_of(doors.begin(),doors.end(),[&](auto d){return guests.canWalk(d.first,d.second);})) continue;
       for(auto [x,y]:doors) {

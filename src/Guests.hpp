@@ -562,6 +562,10 @@ public:
   int placesToVisit() const;
   // Whether a thing satisfies any need (its .ai's [Satisfies]: zoo.exe
   // keeps such things on its lists 0x639060 - the "The Rock" cheat's)
+  bool needsGuestPath(const std::string &file) const {
+    const auto &needs = infoOf(file).satisfies;
+    return !needs.empty() && !needs.count("animalrest");
+  }
   bool satisfiesAny(const std::string &file) const { return !infoOf(file).satisfies.empty(); }
   // The rename cheats' guest flags at work, each tick (zoo.exe ZTGuest's
   // update 0x43a62c)

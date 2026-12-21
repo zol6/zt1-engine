@@ -5494,6 +5494,28 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     }
     return ok ? 0 : 3;
   }
+  if (std::getenv("ZT_PLANT_CHECKS")) {
+    std::filesystem::create_directories(outDir);
+    std::ofstream log(outDir + "/plants.txt");
+    if (!world->loadBlank(56, 56)) return 1;
+    createHud(rm, world, 100000);
+    g_hud->showPanel(3, "animals");
+    g_hud->setFilter(3, 0);
+    auto *grid = dynamic_cast<UiScrollingRegion *>(g_hud->getElementById(2019));
+    auto *image = g_hud->getElementById(2060);
+    for (int id : {7058, 7060, 7058}) {
+      if (!grid || !image || !grid->onSelect ||
+          !g_hud->selectBuyItem(3, id == 7058 ? "animals/lion.ai" : "animals/zebra.ai")) return 2;
+      grid->onSelect(grid->getSelected());
+      drawHud(renderer, rm);
+      auto r = image->getLastRect();
+      g_hud->setMouse(r.x + r.w/2, r.y + r.h/2, SDL_GetTicks());
+      auto tip = g_hud->tooltipText();
+      log << id << " " << r.w << "x" << r.h << " [" << tip << "]" << std::endl;
+      if (tip.empty() || tip != rm->getString(id)) return 3;
+    }
+    return 0;
+  }
   if (std::getenv("ZT_SEX_ICON_CHECKS")) {
     std::filesystem::create_directories(outDir);
     std::ofstream log(outDir + "/icons.txt");

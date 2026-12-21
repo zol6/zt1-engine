@@ -277,6 +277,7 @@ void ItemCatalog::load(ResourceManager *rm, bool force) {
     item.tankFence = std::find(ai.order.begin(), ai.order.end(), "tankfence") != ai.order.end();
     item.habitatFence = item.habitatFence || item.tankFence;
     item.capacity = integer("ccapacity");
+    item.prefIconId = integer("cpreficonid");
     item.prefIcon = value("characteristics/strings", "cpreficon");
     item.name = item.nameId ? rm->getString(item.nameId) : "";
     // A user-made entity's own name (APE's): a section per language -

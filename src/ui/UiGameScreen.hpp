@@ -552,6 +552,8 @@ private:
     std::map<std::string, std::string> picked;
   };
   std::vector<BuyPanel> buyPanels;
+  const UiElement *preferenceImage = nullptr;
+  std::string preferenceName;
   void setupBuyPanels();
   void refreshBuyPanel(BuyPanel &panel);
   void showItem(BuyPanel &panel, int index);

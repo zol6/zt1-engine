@@ -63,6 +63,7 @@ struct CatalogItem {
   // +0x193, the ZTFenceType loader 0x4bb6f6)
   bool habitatFence = false, tankFence = false;
   int capacity = 0;   // cCapacity (shelters)
+  int prefIconId = 0; // cPrefIconID, the preferred object's localized name
   std::string prefIcon; // cPrefIcon: what the animal likes (an object icon)
   int dutiesTextId = 0; // cDutiesTextID (staff: what they do)
   int unlockMonth = -1; // freeform: 0 = from the start, n = after n months

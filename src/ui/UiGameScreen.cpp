@@ -1043,6 +1043,22 @@ void UiGameScreen::showDetails(BuyPanel &p, const CatalogItem *item) {
   image(p.habitat, p.habitatFrame,
         places && item ? infoImage(item->habitatId) : "");
   image(p.pref, p.prefFrame, animals && item ? item->prefIcon : "");
+  if (p.pref) {
+    preferenceImage = element(p.pref);
+    preferenceName.clear();
+    if (animals && item && !item->prefIcon.empty()) {
+      if (item->prefIconId > 0)
+        preferenceName = resource_manager->getString(item->prefIconId);
+      if (preferenceName.empty()) {
+        const auto icon = Utils::string_to_lower(item->prefIcon);
+        for (const auto &obj : ItemCatalog::get().all())
+          if (!obj.name.empty() && Utils::string_to_lower(obj.icon) == icon) {
+            preferenceName = obj.name;
+            break;
+          }
+      }
+    }
+  }
 
   bool shelter = c == "shelters" && item && item->capacity > 0;
   show(p.capacityLabel, shelter);
@@ -3358,7 +3374,9 @@ std::string UiGameScreen::tooltipText() const {
     if (button || dynamic_cast<const UiImage *>(e) || dynamic_cast<const UiStatusImage *>(e)) {
       SDL_Rect r = e->getLastRect();
       int help = e->helpId();
-      if (r.w > 0 && SDL_PointInRect(&p, &r) && help > 0 &&
+      if (e == preferenceImage && !preferenceName.empty() && SDL_PointInRect(&p, &r))
+        found = e;
+      else if (r.w > 0 && SDL_PointInRect(&p, &r) && help > 0 &&
           (button || !this->resource_manager->getString(30000 + help).empty()))
         found = e;
     }
@@ -3369,6 +3387,8 @@ std::string UiGameScreen::tooltipText() const {
     if (it->open && (!it->panel || SDL_PointInRect(&p, &it->rect)))
       search(it->layout);
   if (found) {
+    if (found == preferenceImage)
+      return preferenceName;
     // The view toggles say what a click does: "Click to hide foliage in
     // the game area." on, "Click to show ..." off
     int help = found->helpId();

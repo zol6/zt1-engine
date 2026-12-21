@@ -5273,6 +5273,42 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       return piece && piece->facing == side && piece->ownerX == edge.x - (side == 2) &&
              piece->ownerY == edge.y - (side == 4);
     };
+    // On a cliff the hovered tile owns both endpoints, even when it is
+    // lower. Check the actual projected sprite halves before and after placement.
+    auto aligned = [&](Fences::Edge edge, int side, bool preview) {
+      auto &ground = world->getMap();
+      const int x = edge.x, y = edge.y;
+      auto *chosen = ground.getTileMutable(x - (side == 2), y - (side == 4));
+      auto *other = ground.getTileMutable(x - (side == 6), y - (side == 0));
+      if (!chosen || !other) return false;
+      const auto a = *chosen, b = *other;
+      bool ok = true;
+      for (int base : {2, 8}) {
+        for (auto &z : other->cornerHeight) z = 5;
+        for (int i = 0; i < 4; ++i)
+          chosen->cornerHeight[i] = base + (edge.alongX ? i == CORNER_X1Y0 || i == CORNER_X1Y1
+                                                        : i == CORNER_X0Y1 || i == CORNER_X1Y1);
+        ground.touch();
+        auto &view = world->getRenderer();
+        float sx, sy, depth;
+        view.worldToScreenF(x + (edge.alongX ? 0.5f : 0), y + (edge.alongX ? 0 : 0.5f),
+                            base + 0.5f, sx, sy, depth);
+        std::vector<Fences::Drawable> art;
+        f.collect(view, ground, art);
+        int halves = 0;
+        for (const auto &d : art)
+          if (d.tinted == preview && d.lineAxis == (edge.alongX ? 0 : 1) &&
+              d.lineAt == (edge.alongX ? y : x) && d.lineFrom == (edge.alongX ? x : y) &&
+              std::abs(d.sy - sy) < 0.01f)
+            ++halves;
+        ok &= halves == 2;
+      }
+      *chosen = a;
+      *other = b;
+      ground.touch();
+      log << "picked side " << side << " preview=" << preview << " aligned=" << ok << std::endl;
+      return ok;
+    };
     Features::fenceModes = true;
     for (int side : {0, 4, 2, 6}) {
       bool horizontal = side == 0 || side == 4;
@@ -5285,8 +5321,10 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
           log << "expected " << (side ^ 4) << " got " << p.facing << " edge " << p.first.x << "," << p.first.y << std::endl;
         return 3;
       }
+      if (!aligned(edge, side, true)) return 14;
       world->mouseDown(pos.x, pos.y);
       world->mouseUp(pos.x, pos.y);
+      if (!aligned(edge, side, false)) return 15;
       log << "click " << side << " got " << (f.at(edge) ? f.at(edge)->facing : -1) << std::endl;
       if (!matches(edge, side ^ 4)) return 4;
       if (side == 4 || side == 6) {
@@ -5331,6 +5369,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     if (!matches({true,24,24},4) || !matches({false,26,26},6)) return 10;
     for (const auto &p : flipped)
       if (!matches(p.first, p.facing)) return 13;
+    if (!aligned({true,24,24},0,false) || !aligned({false,26,26},2,false)) return 16;
     log << "save/load OK" << std::endl;
     return 0;
   }

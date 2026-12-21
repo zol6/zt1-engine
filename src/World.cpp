@@ -1592,13 +1592,18 @@ void World::drawToolOverlay(SDL_Renderer *renderer) {
   }
   if (!filter && (this->fenceTool < 0 || this->hoverTileX < 0))
     return;
-  auto corner = [&](int vx, int vy) {
-    // The ground's height at a grid point: the tiles touching it agree on
-    // flat ground; on a cliff, the highest
+  const bool landFence = !filter && this->fenceTool >= 0 &&
+                         this->fenceTool < int(fences.types().size()) &&
+                         !fences.types()[fenceTool].tank && !fences.types()[fenceTool].zooWall;
+  auto corner = [&](int vx, int vy, const MapTile *support = nullptr) {
+    // Only the picked tile contributes to the fence outline. Filters and
+    // tank walls retain their previous highest-corner projection.
     int h = INT32_MIN;
     for (int dy = -1; dy <= 0; dy++)
       for (int dx = -1; dx <= 0; dx++)
         if (const MapTile *t = this->worldMap.getTile(vx + dx, vy + dy)) {
+          if (support && t != support)
+            continue;
           static const int index[4] = {CORNER_X1Y1, CORNER_X0Y1, CORNER_X1Y0, CORNER_X0Y0};
           h = std::max(h, t->cornerHeight[index[(dx + 1) + (dy + 1) * 2]]);
         }
@@ -1628,7 +1633,9 @@ void World::drawToolOverlay(SDL_Renderer *renderer) {
     // (over a fence it replaces: entityoverwritecolor, zoo.exe 0x4df7eb)
     if (p.second && this->fences.at(e))
       SDL_SetRenderDrawColor(renderer, 225, 112, 0, 255);
-    line(corner(e.x, e.y), corner(e.alongX ? e.x + 1 : e.x, e.alongX ? e.y : e.y + 1));
+    const auto [tx, ty] = Fences::supportTile(e, p.facing);
+    const auto *tile = landFence && p.facing >= 0 ? worldMap.getTile(tx, ty) : nullptr;
+    line(corner(e.x, e.y, tile), corner(e.x + e.alongX, e.y + !e.alongX, tile));
   }
   if (filter) {
     // The filter's footprint, in its colour
@@ -1646,8 +1653,13 @@ void World::drawToolOverlay(SDL_Renderer *renderer) {
   if (!this->dragging || !this->dragMoved) {
     int x = this->hoverTileX, y = this->hoverTileY;
     colour(this->hoverTileFit);
-    SDL_FPoint a = corner(x, y), b = corner(x + 1, y), c = corner(x + 1, y + 1),
-               d = corner(x, y + 1);
+    if (landFence && dragging) {
+      x = pressTileX;
+      y = pressTileY;
+    }
+    const auto *tile = landFence ? worldMap.getTile(x, y) : nullptr;
+    SDL_FPoint a = corner(x, y, tile), b = corner(x + 1, y, tile), c = corner(x + 1, y + 1, tile),
+               d = corner(x, y + 1, tile);
     line(a, b);
     line(b, c);
     line(c, d);

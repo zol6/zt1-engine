@@ -2250,7 +2250,7 @@ float Fences::sellValue(int index) const {
 // Drawing
 // ----------------------------------------------------------------------------
 // Where a piece stands: its edge's ends (world vertices) and their heights,
-// normally the higher side at a cliff, but the zoo wall follows the interior
+// the selected tile for ordinary fences, the interior for the zoo perimeter
 void Fences::edgeGeometry(const Edge &e, const Piece &p, const WorldMap &map, int &ax,
                           int &ay, int &bx, int &by, int &h0, int &h1) const {
   if (e.alongX) {
@@ -2289,6 +2289,12 @@ void Fences::edgeGeometry(const Edge &e, const Piece &p, const WorldMap &map, in
       sample(t2x, t2y);
     else
       sample(t1x, t1y);
+  } else if (p.tank < 0 && p.type >= 0 && p.type < int(typeList.size()) && !typeList[p.type].tank) {
+    const auto [x, y] = supportTile(e, p.facing);
+    if (map.getTile(x, y))
+      sample(x, y);
+    else
+      sample(p.ownerX, p.ownerY);
   } else {
     sample(t1x, t1y);
     sample(t2x, t2y);

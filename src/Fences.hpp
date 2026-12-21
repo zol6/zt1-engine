@@ -698,6 +698,10 @@ public:
     int facing = -1;
   };
   std::vector<Preview> preview;
+  // The art faces the tile picked by the player, opposite the storage owner.
+  static std::pair<int, int> supportTile(const Edge &e, int facing) {
+    return {e.x - (!e.alongX && facing == 6), e.y - (e.alongX && facing == 0)};
+  }
   int previewType = -1;
   bool deleting = false; // the preview is the bulldozer's piece (red)
 

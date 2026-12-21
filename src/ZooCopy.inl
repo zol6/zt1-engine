@@ -51,7 +51,7 @@ struct ZooCopy {
   SDL_Rect button{50,12,39,39},pasteButton{92,12,39,39};
   bool buttons=false;
   std::string reason;
-  void cancel() { mode=Idle; onMap=false; valid=false; }
+  void cancel() { library=false;selectPlan=false;mode=Idle; onMap=false; valid=false; }
   bool fail(const std::string &why) { reason=why; return false; }
   static bool canStart(World &w) {
     return !w.terrain.isActive() && !w.isDraggingFence() && !w.isDraggingPath() &&
@@ -368,6 +368,8 @@ struct ZooCopy {
     return true;
   }
 
+#include "Blueprints.inl"
+
   static bool busy() {
     return !g_world || !g_hud || g_hud->hasDialog() || g_hud->optionsOpen() ||
            g_hud->hasPopup() || UiText::isEditing() || g_console.isOpen();
@@ -376,6 +378,7 @@ struct ZooCopy {
   void start(bool paste) {
     if(!canStart(*g_world)) { g_hud->showMessage("Finish the current tool first."); return; }
     if(paste && clip.empty()) { g_hud->showMessage("Copy something first."); return; }
+    selectPlan=false;library=false;
     g_hud->dropPicks();
     g_hud->bulldozerOff();
     g_world->hoverOff();
@@ -385,6 +388,11 @@ struct ZooCopy {
   }
   bool key(const Input &in) {
     if(!Features::copyTool || busy()) return false;
+    if(in.event==InputEvent::KEY_ESCAPE && library) {library=false;return true;}
+    if(in.event==InputEvent::KEY_DOWN && in.key==SDLK_B && (SDL_GetModState()&SDL_KMOD_CTRL)) {
+      if(library) library=false; else openLibrary();
+      return true;
+    }
     if(in.event==InputEvent::KEY_ESCAPE && mode!=Idle) { cancel(); return true; }
     if(in.event!=InputEvent::KEY_DOWN) return false;
     auto mods=SDL_GetModState();
@@ -417,12 +425,13 @@ struct ZooCopy {
     rawX=in.x;rawY=in.y;
     if(in.event==InputEvent::LEFT_RELEASE && ignoreRelease) {ignoreRelease=false;return true;}
     const bool down=in.event==InputEvent::LEFT_CLICK;
+    if(planInput(in,down)) return true;
     const bool copyHit=buttons && SDL_PointInRect(&mouse,&button);
-    const bool pasteHit=buttons && !clip.empty() && SDL_PointInRect(&mouse,&pasteButton);
+    const bool pasteHit=buttons && SDL_PointInRect(&mouse,&pasteButton);
     if(in.event==InputEvent::RIGHT_CLICK && mode!=Idle) {cancel();return true;}
     if(mode!=Drag && (copyHit || pasteHit)) {
       onMap=false;
-      if(down) {start(pasteHit);ignoreRelease=true;}
+      if(down && (!pasteHit || !clip.empty())) {start(pasteHit);ignoreRelease=true;}
       return true;
     }
     if(mode==Idle) return false;
@@ -443,6 +452,7 @@ struct ZooCopy {
     if(mode==Drag && in.event==InputEvent::LEFT_RELEASE) {
       mode=Select;
       if(onMap && !select(w)) g_hud->showMessage(reason);
+      else if(onMap && selectPlan && mode==Paste) askPlanName();
     } else if(onMap && down) {
       if(mode==Select) {
         ax=bx;ay=by;px=in.x;py=in.y;
@@ -586,31 +596,28 @@ struct ZooCopy {
       fill({x,y,width,26},dark);fill({x+1,y+1,width-2,24},{142,153,95,255});
       fill({x+2,y+2,width-4,22},green);text(x+9,y+13,width-18,label,color);
     };
-    buttons=!g_hud->isOverPanel(70,31) && !g_hud->isOverPanel(111,31);
+#include "BlueprintPanel.inl"
+
     if(buttons) {
       auto medal=[&](SDL_Rect b,bool active,bool paste) {
-        int x=b.x+19,y=b.y+19;
-        for(int k=-19;k<=19;k++) {
-          int d=int(std::sqrt(361-k*k));
-          fill({x-d,y+k,d*2+1,1},dark);
-          if(d>3 && abs(k)<18) fill({x-d+2,y+k,d*2-3,1},active||SDL_PointInRect(&mouse,&b)?gold:green);
-        }
+        int x=b.x+b.w/2,y=b.y+b.h/2;
+        tile(b,active);
         auto page=[&](int l,int top,SDL_Color face) {
           fill({l,top,15,19},dark);fill({l+1,top+1,13,17},face);
           for(int k=0;k<3;k++) fill({l+3,top+5+k*4,9,1},green);
         };
         if(!paste) { page(x-10,y-12,gold);page(x-4,y-6,cream); }
-        else { fill({x-10,y-11,20,24},dark);page(x-7,y-8,cream);fill({x-5,y-12,10,5},gold); }
+        else { fill({x-10,y-11,20,24},dark);page(x-7,y-8,clip.empty()?SDL_Color{126,141,111,255}:cream);fill({x-5,y-12,10,5},gold); }
       };
       medal(button,mode==Select || mode==Drag,false);
-      if(!clip.empty()) medal(pasteButton,mode==Paste,true);
-      if(SDL_PointInRect(&mouse,&button)) bar(138,17,141,"Copy  (Ctrl+C)",cream);
-      else if(!clip.empty() && SDL_PointInRect(&mouse,&pasteButton)) bar(138,17,141,"Paste  (Ctrl+V)",cream);
+      medal(pasteButton,mode==Paste,true);
+      if(SDL_PointInRect(&mouse,&button)) bar(92,button.y,141,"Copy  (Ctrl+C)",cream);
+      else if(!clip.empty() && SDL_PointInRect(&mouse,&pasteButton)) bar(92,pasteButton.y,141,"Paste  (Ctrl+V)",cream);
     }
     if(mode==Idle) return;
     std::string line;
     SDL_Color c=cream;
-    if(mode==Select) line="Copy: click an item  |  Drag an area  |  Shift+click an exhibit  |  Right-click to cancel";
+    if(mode==Select) line=std::string(selectPlan?"Blueprint: ":"Copy: ")+"click an item  |  Drag an area  |  Shift+click an exhibit  |  Right-click to cancel";
     if(mode==Drag) line="Selection: "+std::to_string(abs(ax-bx)+1)+" x "+std::to_string(abs(ay-by)+1)+"   |   Release to copy";
     if(mode==Paste) {
       line="Paste  "+std::to_string(clip.width)+" x "+std::to_string(clip.height)+"   |   Q/E rotate   |   Right-click cancels   |   ";

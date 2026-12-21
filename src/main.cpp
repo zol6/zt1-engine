@@ -9098,6 +9098,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       SDL_Log("[ViewSave] animal %s at %.1f,%.1f exhibit %d escaped %d", m.name.c_str(), m.x, m.y, m.exhibit,
               static_cast<int>(m.escaped));
     capture("save_view");
+#include "BlueprintChecks.inl"
 #include "ZooCopyChecks.inl"
     if (std::getenv("ZT_MANAGEMENT_CHECKS")) {
       auto click = [&](int x,int y,InputEvent event=InputEvent::LEFT_CLICK) {

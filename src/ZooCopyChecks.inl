@@ -77,11 +77,11 @@
       };
       log<<"enabled "<<Features::copyTool<<" zoo "<<map.getWidth()<<" pens "<<pens.size()<<" objects "<<objs.size()<<std::endl;
       auto t=hudTransform(renderer);
-      auto pressButton=[&](int x){
-        int sx=int(x*t.scale+t.offsetX),sy=int(31*t.scale+t.offsetY);
+      auto pressButton=[&](){int x=tool.button.x+14;
+        int sx=int(x*t.scale+t.offsetX),sy=int((tool.button.y+14)*t.scale+t.offsetY);
         click(sx,sy,InputEvent::LEFT_CLICK);click(sx,sy,InputEvent::LEFT_RELEASE);
       };
-      pressButton(69);
+      pressButton();
       check(tool.mode==ZooCopy::Select,"start via icon");
       auto key=[&](int k,SDL_Keymod mods) {
         auto saved=SDL_GetModState();
@@ -135,7 +135,7 @@
             bool picked=false;
             for(int j=0;j<20 && !picked;++j) for(int k=-10;k<=10 && !picked;++k) {
               if(tool.pickObject(w,mx+k,my-j)!=i) continue;
-              pressButton(69);
+              pressButton();
               click(mx+k,my-j,InputEvent::LEFT_CLICK);
               click(mx+k,my-j,InputEvent::LEFT_RELEASE);
               picked=tool.mode==ZooCopy::Paste && tool.clip.things.size()==1 && tool.clip.things[0].file==PlacedObjects::fileOf(o);
@@ -158,7 +158,7 @@
         int x0,y0,x1,y1;
         w.pointToWindow(x+.5f,y+.5f,t0->height,x0,y0);
         w.pointToWindow(x+1.5f,y+.5f,map.getTile(x+1,y)->height,x1,y1);
-        pressButton(69);
+        pressButton();
         click(x0,y0,InputEvent::LEFT_CLICK);
         click(x1,y1,InputEvent::CURSOR_MOVE);
         click(x1,y1,InputEvent::LEFT_RELEASE);

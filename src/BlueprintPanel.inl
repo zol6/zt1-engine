@@ -33,10 +33,13 @@
         auto &p=plans[i];
         SDL_Rect row{x+9,y+75+j*39,314,37};
         fill(row,SDL_PointInRect(&mouse,&row)?SDL_Color{252,223,135,255}:cream);
-        text(x+16,row.y+10,265,p.name,dark);
-        std::string desc=std::string(p.exhibit?"Exhibit   ":"")+std::to_string(p.width)+" x "+
-          std::to_string(p.height)+"   |   Objects "+std::to_string(p.things)+"   |   Fences "+std::to_string(p.walls);
-        text(x+16,row.y+26,267,desc,green);
+        text(x+16,row.y+10,214,p.name,dark);
+        std::string desc=std::string(p.exhibit?"Exhibit  ":"")+std::to_string(p.width)+"x"+
+          std::to_string(p.height)+"  |  "+std::to_string(p.things)+" objects  |  "+std::to_string(p.walls)+" fences";
+        text(x+16,row.y+26,214,desc,green);
+        SDL_Rect rename{x+235,row.y+5,57,27};
+        fill(rename,SDL_PointInRect(&mouse,&rename)?dark:green);
+        text(x+239,row.y+18,49,"Rename",cream);
         fill({x+294,row.y+5,1,27},{187,164,92,255});
         text(x+305,row.y+18,15,"X",{139,54,30,255});
       }

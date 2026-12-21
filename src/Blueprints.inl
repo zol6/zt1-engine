@@ -67,13 +67,51 @@
   void openLibrary() {
     cancel();selectPlan=false;library=true;page=0;refreshPlans();
   }
-  bool storePlan(World &w,const std::string &name) {
-    namespace fs=std::filesystem;
-    if(clip.empty() || name.size()>160 || name.find_first_not_of(" \t")==std::string::npos ||
+  bool availableName(const std::string &name,const std::filesystem::path &except={}) {
+    if(name.size()>160 || name.find_first_not_of(" \t")==std::string::npos ||
        name.find_first_of("\r\n")!=std::string::npos) return fail("Choose a blueprint name");
     refreshPlans();
     for(const auto &p:plans)
-      if(Utils::string_to_lower(p.name)==Utils::string_to_lower(name)) return fail("Name already in use");
+      if(p.file!=except && Utils::string_to_lower(p.name)==Utils::string_to_lower(name))
+        return fail("Name already in use");
+    return true;
+  }
+  bool renamePlan(PlanInfo plan,const std::string &name) {
+    namespace fs=std::filesystem;
+    if(!availableName(name,plan.file)) return false;
+    // Keep the catalogue keys, even when this zoo cannot place the blueprint.
+    // Copy everything following the quoted name byte for byte.
+    std::ifstream in(plan.file,std::ios::binary|std::ios::ate);
+    const std::streamoff size=in.tellg();
+    if(size<=0 || size>16777216) return fail("Cannot read blueprint");
+    in.seekg(0);
+    std::string magic,old;
+    if(!(in>>magic>>std::quoted(old)) || magic!="ZT1BP1" || old!=plan.name)
+      return fail("Blueprint changed. Reopen the library.");
+    if(name==old) return true;
+    const std::streamoff pos=in.tellg();
+    if(pos<0 || pos>=size) return fail("Incomplete blueprint");
+    std::string rest(size_t(size-pos),'\0');
+    if(!in.read(rest.data(),size-pos)) return fail("Cannot read blueprint");
+    in.close();
+    auto tmp=plan.file;
+    tmp+="."+std::to_string(SDL_GetPerformanceCounter())+".tmp";
+    std::error_code ec;
+    if(fs::exists(tmp,ec) || ec) return fail("Cannot create temporary file");
+    std::ofstream out(tmp,std::ios::binary);
+    out<<"ZT1BP1 "<<std::quoted(name)<<rest;
+    out.close();
+    if(out) fs::rename(tmp,plan.file,ec);
+    if(!out || ec) {fs::remove(tmp,ec);return fail("Cannot rename blueprint");}
+    refreshPlans();
+    for(int i=0;i<int(plans.size());++i)
+      if(plans[i].file==plan.file && plans[i].name==name) {page=i/pageSize;return true;}
+    return fail("Cannot find renamed blueprint");
+  }
+  bool storePlan(World &w,const std::string &name) {
+    namespace fs=std::filesystem;
+    if(clip.empty()) return fail("Copy something first");
+    if(!availableName(name)) return false;
     std::error_code ec;
     fs::create_directories(directory(),ec);
     if(ec) return fail("Cannot create Blueprints folder");
@@ -231,6 +269,10 @@
           std::filesystem::rename(p.file,archived,ec);
           if(ec) g_hud->showMessage("Cannot archive blueprint");
           refreshPlans();
+        });
+      } else if(x>=235) {
+        g_hud->askName("Rename blueprint",p.name,[this,p](const std::string &name) {
+          if(!name.empty() && !renamePlan(p,name)) g_hud->showMessage(reason);
         });
       } else if(!canStart(*g_world)) g_hud->showMessage("Finish the current tool first.");
       else if(readPlan(*g_world,p.file)) {library=false;start(true);}

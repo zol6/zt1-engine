@@ -585,8 +585,9 @@ struct ZooCopy {
     SDL_SetRenderDrawBlendMode(r,previous);
   }
   void drawHud(SDL_Renderer *r,ResourceManager *rm,SDL_Rect area) {
-    buttons=false;
-    if(!Features::copyTool) {cancel();return;}
+    if(!Features::copyTool) {buttons=false;cancel();return;}
+    // Modal input is blocked in input(). Keep the last toolbar geometry
+    // valid for clicks arriving between dialog dismissal and the next draw.
     if(busy()) return;
     auto fill=[&](SDL_Rect b,SDL_Color c) {
       if(!RenderSettings::drawsUiArt()) return;

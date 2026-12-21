@@ -56,9 +56,30 @@
       enter("Big cats");
       check(copyTool.plans.size()==2,"save clipboard");
       capture("blueprint_saved");
+      if(copyTool.plans.size()!=2) return 66;
+      const auto original=copyTool.plans.front();
+      auto body=[](const std::filesystem::path &file) {
+        std::ifstream in(file,std::ios::binary);
+        std::string magic,label;
+        in>>magic>>std::quoted(label);
+        return std::string(std::istreambuf_iterator<char>(in),{});
+      };
+      const auto payload=body(original.file);
+      check(!copyTool.renamePlan(original,"lion habitat"),"reject duplicate rename");
+      check(!copyTool.renamePlan(original,"   "),"reject blank rename");
+      click(b.x+257,b.y+91);
+      check(g_hud->hasDialog(),"rename dialog");
+      capture("blueprint_rename");
+      enter("Tiger Valley");
+      check(copyTool.plans.size()==2 && copyTool.plans.back().name=="Tiger Valley" &&
+            copyTool.plans.back().file==original.file,"rename and reorder from UI");
+      check(!payload.empty() && body(original.file)==payload,"unchanged plan content");
+      check(!copyTool.clip.empty(),"rename preserves clipboard");
       click(copyTool.pasteButton.x+14,copyTool.pasteButton.y+14);
       check(!copyTool.library && copyTool.mode==ZooCopy::Paste,"direct paste from library");
       toggle();
+      capture("blueprint_renamed");
+      check(copyTool.readPlan(*world,original.file),"renamed plan loads");
       std::string title="Savanna";
       for(int id:ids) {
         if(!copyTool.capture(*world,0,0,0,0,id)) {check(false,"select");continue;}
@@ -78,6 +99,9 @@
       toggle();
       check(copyTool.library && copyTool.plans.size()==ids.size()+2,"other zoo library");
       capture("blueprint_library");
+      check(std::any_of(copyTool.plans.begin(),copyTool.plans.end(),[&](const auto &p) {
+        return p.file==original.file && p.name=="Tiger Valley";
+      }),"renamed plan persists across zoos");
       int index=-1;
       for(int i=0;i<int(copyTool.plans.size());i++) if(copyTool.plans[i].name==title) index=i;
       if(index<0) return 63;

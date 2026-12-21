@@ -4596,6 +4596,43 @@ void Guests::update(float seconds, int zooRating, double admission) {
       auto [tx, ty] = g.path[g.pathAt];
       float dx = tx - g.x, dy = ty - g.y, dist = std::hypot(dx, dy);
       float step = g.speed * seconds;
+      // A fence can be completed while a guest still has a smoothed route
+      // across the grass. Recheck the actual movement, including diagonal
+      // corner crossings, before changing position.
+      const float nextX = dist <= step ? tx : g.x + dx / dist * step;
+      const float nextY = dist <= step ? ty : g.y + dy / dist * step;
+      const int gx=int(std::floor(g.x)), gy=int(std::floor(g.y));
+      if (g.state != State::Water && !g.hidden && !g.ride &&
+          (gx!=int(std::floor(nextX)) || gy!=int(std::floor(nextY)))) {
+        const int pen = this->fences->exhibitAt(gx,gy);
+        auto clearEdge = [&](int x,int y,int nx,int ny) {
+          const Fences::Edge edge = nx!=x ? Fences::Edge{false,std::max(x,nx),y}
+                                         : Fences::Edge{true,x,std::max(y,ny)};
+          const auto *wall = this->fences->at(edge);
+          return !wall || (pen>=0 && wall->gate && wall->tank<0 &&
+                 this->fences->exhibitAt(x,y)==pen && this->fences->exhibitAt(nx,ny)<0 &&
+                 canStep(x,y,nx,ny,pen));
+        };
+        if (!Pathfinder::clearLine(g.x,g.y,nextX,nextY,[](int,int){return true;},clearEdge)) {
+          const auto goal=g.path.back();
+          g.path.clear();
+          g.pathAt=0;
+          int ox=0,oy=0;
+          if (pen>=0 && this->fences->pastGateTile(pen,ox,oy) &&
+              this->fences->exhibitAt(ox,oy)<0 &&
+              walkTo(g,ox,oy,this->typeList[g.type].speed,true,pen)) {
+            g.state=State::Walking;
+            g.building=-1;
+            g.need.clear();
+          } else if (pen>=0 || !walkTo(g,int(goal.first),int(goal.second),g.speed,true)) {
+            g.state=State::Walking;
+            g.building=-1;
+            g.need.clear();
+            play(g,"stand",0.5f);
+          }
+          continue;
+        }
+      }
       if (dist > 0.0001f) {
         g.fx = dx / dist;
         g.fy = dy / dist;

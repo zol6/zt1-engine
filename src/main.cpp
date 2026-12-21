@@ -5183,6 +5183,46 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   Research::get().load(rm);
   prepareHud(rm);
   world->edgeScroll = false;
+  if (std::getenv("ZT_GUEST_GATE_CHECKS")) {
+    std::ofstream log(outDir+"/gate.txt");
+    if (!world->loadBlank(56,56)) return 1;
+    auto &map=world->getMap();
+    auto &f=world->getFences();
+    auto &guests=world->getGuests();
+    const int fence=f.typeIndex("chainlnk");
+    if(fence<0 || guests.types().empty()) return 2;
+    for(int i=0;i<6;++i) for(int offset:{0,6}) {
+      f.place({true,22+i,22+offset},fence,1,map);
+      f.place({false,22+offset,22+i},fence,1,map);
+    }
+    auto ids=f.updateExhibits(map,1,0,1);
+    if(ids.size()!=1) return 3;
+    f.finishExhibit(ids[0],"Gate check",map);
+    int ox,oy;
+    if(!f.pastGateTile(ids[0],ox,oy)) return 4;
+    for(auto [tx,ty]:std::vector<std::pair<int,int>>{{19,25},{31,25},{25,19},{25,31},{31,31}}) {
+      auto &list=guests.mutableGuests();
+      list.clear();
+      Guests::Guest visitor{};
+      visitor.id=777; visitor.x=visitor.y=25.5f; visitor.speed=3;
+      visitor.state=Guests::State::Walking;
+      visitor.path={{tx+.5f,ty+.5f}};
+      list.push_back(visitor);
+      bool exited=false;
+      for(int tick=0;tick<2000;++tick) {
+        guests.update(.025f,500,0);
+        auto *g=guests.guest(777);
+        if(!g) return 5;
+        int x=int(g->x),y=int(g->y);
+        if(f.exhibitAt(x,y)==ids[0]) continue;
+        log<<"goal "<<tx<<","<<ty<<" exit "<<x<<","<<y<<" gate "<<ox<<","<<oy<<std::endl;
+        if(x!=ox || y!=oy) return 6;
+        exited=true;break;
+      }
+      if(!exited) return 7;
+    }
+    return 0;
+  }
   if (std::getenv("ZT_NUMBERING_CHECKS")) {
     std::filesystem::create_directories(outDir);
     std::ofstream log(outDir + "/names.txt");

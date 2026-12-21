@@ -1,3 +1,52 @@
+    if(std::getenv("ZT_FOOD_LIVE_CHECKS")) {
+      std::ofstream log(outDir+"/live.txt");
+      using Key=std::pair<int,std::string>;
+      auto counts=[&]() {
+        std::map<Key,int> out;
+        for(const auto &a:world->getAnimals().members())
+          if(a.exhibit>=0 && !a.egg && !a.boxed) {
+            auto *ex=world->getFences().exhibit(a.exhibit);
+            if(!ex || ex->show || ex->tank) continue;
+            auto food=world->getAnimals().keeperFoodOf(a.type);
+            out[{a.exhibit,food}]=world->getItems().foodPiles(a.exhibit,food);
+          }
+        return out;
+      };
+      auto before=counts();
+      world->setPaused(false);
+      world->edgeScroll=false;
+      world->setDate(g_sim.dayOfMonth(),g_sim.month(),g_sim.year());
+      static bool noKeys[SDL_SCANCODE_COUNT]={};
+      int over=0,added=0;
+      auto prev=before;
+      for(int tick=0;tick<2400;++tick) {
+        world->update(noKeys,.05f);
+        if(tick%10) continue;
+        auto now=counts();
+        for(auto &[key,n]:now) {
+          if(n>prev[key]) {
+            log<<"t="<<tick*.05<<" ex "<<key.first<<" "<<key.second<<" "<<prev[key]<<" -> "<<n<<std::endl;
+            ++added;
+            if(n>3) ++over;
+          }
+        }
+        prev=now;
+      }
+      for(auto &[key,n]:counts())
+        log<<"exhibit "<<key.first<<" "<<key.second<<" initial "<<before[key]<<" final "<<n<<std::endl;
+      auto snapshot=[](World &w) {
+        std::map<int,std::tuple<int,std::string,float,float,std::string>> state;
+        for(auto &i:w.getItems().items()) if(i.kind==ZooItems::Kind::Food)
+          state[i.id]={i.exhibit,i.food,i.units,i.full,i.placed};
+        return state;
+      };
+      const auto food=snapshot(*world);
+      const auto saved=outDir+"/live-roundtrip.zoo";
+      if(!gameSave(saved) || !gameLoad(rm,saved)) return 80;
+      world=g_world;
+      log<<"restocks "<<added<<" overstock "<<over<<" food "<<food.size()<<" roundtrip "<<(food==snapshot(*world))<<std::endl;
+      return over || food.empty() || food!=snapshot(*world);
+    }
     if (std::getenv("ZT_ASSIGNMENTS_CHECKS")) {
       std::ofstream report(outDir+"/assignments.txt");
       auto &staff=world->getStaff();

@@ -2250,10 +2250,9 @@ float Fences::sellValue(int index) const {
 // Drawing
 // ----------------------------------------------------------------------------
 // Where a piece stands: its edge's ends (world vertices) and their heights,
-// the higher side's where the edge is a cliff (a fence stands on top)
+// normally the higher side at a cliff, but the zoo wall follows the interior
 void Fences::edgeGeometry(const Edge &e, const Piece &p, const WorldMap &map, int &ax,
                           int &ay, int &bx, int &by, int &h0, int &h1) const {
-  (void)p;
   if (e.alongX) {
     ax = e.x; ay = e.y; bx = e.x + 1; by = e.y;
   } else {
@@ -2275,10 +2274,25 @@ void Fences::edgeGeometry(const Edge &e, const Piece &p, const WorldMap &map, in
   } else {
     t1x = e.x - 1; t1y = e.y; t2x = e.x; t2y = e.y;
   }
-  corner(t1x, t1y, ax, ay, h0);
-  corner(t2x, t2y, ax, ay, h0);
-  corner(t1x, t1y, bx, by, h1);
-  corner(t2x, t2y, bx, by, h1);
+  auto sample = [&](int tx, int ty) {
+    corner(tx, ty, ax, ay, h0);
+    corner(tx, ty, bx, by, h1);
+  };
+  if (p.type >= 0 && p.type < int(typeList.size()) && typeList[p.type].zooWall) {
+    const bool first = insideZoo(t1x, t1y), second = insideZoo(t2x, t2y);
+    // Older saves can have gaps in the perimeter, letting the exterior
+    // flood reach both sides. Original zoo walls face into the zoo.
+    const bool useFirst = first != second ? first : (e.alongX ? p.facing == 0 : p.facing == 6);
+    if (useFirst && map.getTile(t1x, t1y))
+      sample(t1x, t1y);
+    else if (map.getTile(t2x, t2y))
+      sample(t2x, t2y);
+    else
+      sample(t1x, t1y);
+  } else {
+    sample(t1x, t1y);
+    sample(t2x, t2y);
+  }
   if (h0 == INT32_MIN)
     h0 = 0;
   if (h1 == INT32_MIN)

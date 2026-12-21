@@ -5533,7 +5533,15 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
   if (const char *fixture = std::getenv("ZT_PERIMETER_CHECKS")) {
     std::filesystem::create_directories(outDir);
     std::ofstream report(outDir + "/perimeter.txt");
-    if (!gameLoad(rm, fixture))
+    if (std::string(fixture) == "scn05") {
+      bool loaded = false;
+      for (int i = 0; const ScenarioInfo *info = sm->getScenario(i); ++i)
+        if (info->scenarioPath == "scenario/scn05/scn05.scn") {
+          loaded = startScenario(rm, *info);
+          break;
+        }
+      if (!loaded) return 2;
+    } else if (!gameLoad(rm, fixture))
       return 2;
     world = g_world;
     auto &f = world->getFences();
@@ -5553,6 +5561,50 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     for (const auto &[key, count] : kinds)
       report << key << " " << count << std::endl;
     int clicks = 0, drags = 0, failures = 0, removed = 0;
+    // Exercise the rendered height on all four perimeter sides. Only
+
+    // change the disposable world in memory and restore it before picking.
+    std::set<int> tested;
+    for (const auto &edge : walls) {
+      const int x = edge.x, y = edge.y;
+      const int ax = x - !edge.alongX, ay = y - edge.alongX;
+      bool first = f.insideZoo(ax, ay);
+      if (first == f.insideZoo(x, y)) {
+        const auto *wall = f.at(edge);
+        first = wall->ownerX == x && wall->ownerY == y;
+      }
+      const int side = 2 * int(edge.alongX) + int(first);
+      auto *inside = map.getTileMutable(first ? ax : x, first ? ay : y);
+      auto *outside = map.getTileMutable(first ? x : ax, first ? y : ay);
+      if (!inside || !outside || tested.count(side)) continue;
+      const auto a = *inside, b = *outside;
+      const float mx = x + (edge.alongX ? 0.5f : 0), my = y + (edge.alongX ? 0 : 0.5f);
+      world->centreOn(mx, my);
+      auto &view = world->getRenderer();
+      for (int height : {2, 8}) {
+        for (auto &h : outside->cornerHeight) h = 5;
+        for (int i = 0; i < 4; ++i)
+          inside->cornerHeight[i] = height + (edge.alongX ? i == CORNER_X1Y0 || i == CORNER_X1Y1
+                                                           : i == CORNER_X0Y1 || i == CORNER_X1Y1);
+        map.touch();
+        std::vector<Fences::Drawable> art;
+        f.collect(view, map, art);
+        float sx, sy, depth;
+        view.worldToScreenF(mx, my, height + 0.5f, sx, sy, depth);
+        int halves = 0;
+        for (const auto &d : art)
+          if (d.lineAxis == (edge.alongX ? 0 : 1) && d.lineAt == (edge.alongX ? y : x) &&
+              d.lineFrom == (edge.alongX ? x : y) && std::abs(d.sy - sy) < 0.01f)
+            ++halves;
+        if (halves != 2) ++failures;
+        report << "side=" << side << " inside=" << height << " outside=5 halves=" << halves << std::endl;
+      }
+      *inside = a;
+      *outside = b;
+      map.touch();
+      tested.insert(side);
+    }
+    if (tested.size() != 4) ++failures;
     auto exercise = [&](const Fences::Edge &e, bool perimeter) {
       const auto *tile = map.getTile(e.x, e.y);
       if (!tile || !f.at(e))

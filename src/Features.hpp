@@ -79,7 +79,7 @@ inline bool gameTimeShown() { return showGameTime || gameTimeNeeded(); }
 inline std::vector<Switch> &all() {
   static std::vector<Switch> list = {
       {"daynight", "a twelve-minute day and night cycle, lights at dusk and directional scenery shadows; visual only (off: the original's constant daylight)", &dayNightLighting},
-      {"fastforward", "an attached speed button cycles normal, double and five-times speed without changing pause (off: original controls and normal speed)", &fastForward},
+      {"fastforward", "an attached speed button cycles 1x, 2x, 5x, 10x and 20x speed without changing pause (off: original controls and normal speed)", &fastForward},
       {"allunlocked", "freeform items all available from the start (off: released month by month)", &allUnlocked},
       {"fencemodes", "fence drag modes, Tab to cycle (off: the fence follows the mouse)", &fenceModes},
       {"parallelkeepers", "assigned zookeepers share work and rake once per pile", &parallelKeepers},

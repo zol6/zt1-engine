@@ -2888,8 +2888,15 @@ void UiGameScreen::placePanels(SDL_Renderer *renderer, SDL_Rect *screen) {
 }
 
 // addition: approved session-only 1/2/5 speed selector. The game owns the clock.
+static int nextSpeed(int current, bool reverse = false) {
+  constexpr int rates[] = {1,2,5,10,20};
+  for (int i=0;i<5;++i)
+    if (rates[i]==current) return rates[(i+(reverse?4:1))%5];
+  return 1;
+}
+
 void UiGameScreen::setGameSpeed(int speed) {
-  this->selectedSpeed = Features::fastForward && (speed == 2 || speed == 5) ? speed : 1;
+  this->selectedSpeed = Features::fastForward && (speed == 2 || speed == 5 || speed == 10 || speed == 20) ? speed : 1;
   if (!Features::fastForward) this->speedDown = false;
 }
 
@@ -3021,7 +3028,19 @@ void UiGameScreen::drawSpeedControl(SDL_Renderer *renderer, const SDL_Rect &paus
       SDL_SetTextureColorMod(this->speedArtwork,255,255,255);
     }
   }
-  // All rates reuse the same selected face and sampled fixed-size symbol.
+  if (selectedSpeed>=10 && RenderSettings::drawsUiText()) {
+    SDL_Rect badge{speedRect.x+2,speedRect.y+3,18,speedRect.h-6};
+    SDL_SetRenderDrawColor(renderer,48,48,23,255);
+    ZT_RenderFillRect(renderer,&badge);
+    auto *tex=resource_manager->getStringTexture(renderer,7002,std::to_string(selectedSpeed),
+                                                 {255,233,133,255},7003,false);
+    if(tex) {
+      int w=0,h=0;
+      resource_manager->getTextSize(tex,&w,&h);
+      SDL_Rect dst{badge.x+(18-w)/2,badge.y+(badge.h-h)/2,w,h};
+      ZT_RenderCopy(renderer,tex,nullptr,&dst);
+    }
+  }
 }
 
 void UiGameScreen::setDateTime(const std::string &calendar, const std::string &time) {
@@ -3362,7 +3381,8 @@ std::string UiGameScreen::tooltipText() const {
   if (Features::fastForward && SDL_PointInRect(&p, &this->speedRect) &&
       !speedCovered && !this->optionsOpen() && !this->filter.open)
     return "Game speed: " + std::to_string(this->selectedSpeed) + "x. Click for " +
-           std::to_string(this->selectedSpeed == 1 ? 2 : this->selectedSpeed == 2 ? 5 : 1) + "x.";
+           std::to_string(nextSpeed(selectedSpeed)) + "x. Right-click for " +
+           std::to_string(nextSpeed(selectedSpeed,true)) + "x.";
   for (const Entry &e : this->entries)
     if (e.open && e.lockRect.w > 0 && SDL_PointInRect(&p, &e.lockRect))
       return e.locked ? "Locked: this window stays where it is. Click to let it be dragged again."
@@ -3717,6 +3737,13 @@ UiAction UiGameScreen::handleInputs(std::vector<Input> &inputs) {
     return UiAction::NONE;
   }
 
+  if (!UiText::isEditing() && !hasDialog() && !hasPopup() && !optionsOpen()) {
+    for (const auto &in:inputs)
+      if (in.event==InputEvent::KEY_DOWN && in.key==SDLK_SPACE) {
+        auto *play=getElementById(1072);
+        return play && !play->isHidden() ? UiAction::HUD_PLAY : UiAction::HUD_PAUSE;
+      }
+  }
   familyInput(inputs);
   // addition: consume the speed control's pointer events before native HUD
   // controls, dragging and map placement see them. Release remains captured
@@ -3733,14 +3760,14 @@ UiAction UiGameScreen::handleInputs(std::vector<Input> &inputs) {
       bool covered = false;
       for (const Entry &e : this->entries)
         if (e.panel && e.open && SDL_PointInRect(&in.position,&e.rect)) covered = true;
-      if (over && !covered && in.event == InputEvent::LEFT_CLICK) {
+      if (over && !covered && (in.event == InputEvent::LEFT_CLICK || in.event == InputEvent::RIGHT_CLICK)) {
         this->speedDown = true;
         this->speedPressUntil = SDL_GetTicks() + 160;
-        this->selectedSpeed = this->selectedSpeed == 1 ? 2 : this->selectedSpeed == 2 ? 5 : 1;
+        this->selectedSpeed = nextSpeed(selectedSpeed,in.event == InputEvent::RIGHT_CLICK);
         if (UiButton::clickSound) UiButton::clickSound();
         if (this->onGameSpeed) this->onGameSpeed(this->selectedSpeed);
       }
-      if (in.event == InputEvent::LEFT_RELEASE) this->speedDown = false;
+      if (in.event == InputEvent::LEFT_RELEASE || in.event == InputEvent::RIGHT_RELEASE) this->speedDown = false;
       if ((over && !covered) || (captured && (in.event == InputEvent::LEFT_RELEASE ||
           in.event == InputEvent::CURSOR_MOVE || in.event == InputEvent::MOUSE_MOVE))) {
         // addition: consumed events must still clear native hover selection.

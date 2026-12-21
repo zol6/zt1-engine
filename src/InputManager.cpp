@@ -36,7 +36,9 @@ std::vector<Input> InputManager::getInputs() {
         
       case SDL_EVENT_KEY_DOWN:
         input.type = InputType::BUTTON;
-        if (event.key.key == SDLK_ESCAPE) {
+        if (event.key.key == SDLK_SPACE && (event.key.repeat || (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)))) {
+          input.event = InputEvent::NONE;
+        } else if (event.key.key == SDLK_ESCAPE) {
           input.event = InputEvent::KEY_ESCAPE;
         } else if (event.key.key == SDLK_F3 && !event.key.repeat) {
           // Toggle the diagnostics overlay

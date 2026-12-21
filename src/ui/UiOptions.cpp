@@ -361,7 +361,7 @@ std::string extraAbout(const Features::Switch &f) {
   static const std::map<std::string, std::string> about = {
       {"daynight", "A twelve-minute day: sunrise, sunset, lights at dusk and scenery shadows. Pauses with the zoo. Off: constant daylight."},
       {"gametime", "Show a 24-hour clock beside the date. Runs and pauses with the zoo, with or without the day/night cycle. Off: show only the original date."},
-      {"fastforward", "Add a speed button beside Pause/Play for 1x, 2x and 5x. Off: original controls and normal speed."},
+      {"fastforward", "Add a speed button beside Pause/Play for 1x, 2x, 5x, 10x and 20x. Off: original controls and normal speed."},
       {"allunlocked", "Freeform: every item from the start. Off: released month by month."},
       {"fencemodes", "Fence drags in a line, box or grid; Tab changes. Off: follows the mouse."},
       {"parallelkeepers", "Assigned zookeepers share tasks. One rake per pile."},

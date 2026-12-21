@@ -56,12 +56,25 @@ int runSpeedHudChecks(World &world,UiGameScreen &hud,ResourceManager *rm,SDL_Ren
   check(hash("speed-hover-from-world",originalPause)==hash("speed-hover-from-pause",originalPause),
         "moving from Pause onto Speed clears the native Pause hover");
   away();
-  for(int rate:{2,5,1}) {
+  for(int rate:{2,5,10,20,1}) {
     const auto action=click(hud.speedButtonRect());
     check(action==UiAction::NONE&&syncSpeed()==rate,"positioned click reaches production "+std::to_string(rate)+"x without another HUD action");
     check(!world.isPaused(),"speed click does not pause a running zoo");
     away();const std::string name="speed-"+std::to_string(rate)+"x";capture(name.c_str());
   }
+  auto space=[&]() {
+    Input key{}; key.type=InputType::BUTTON; key.event=InputEvent::KEY_DOWN; key.key=SDLK_SPACE;
+    std::vector<Input> keys{key};
+    return hud.handleInputs(keys);
+  };
+  check(space()==UiAction::HUD_PAUSE,"space pauses");
+  pause(true);
+  for(int rate:{20,10,5,2,1}) {
+    send(speedCentre,InputEvent::RIGHT_CLICK); send(speedCentre,InputEvent::RIGHT_RELEASE);
+    check(syncSpeed()==rate && world.isPaused(),"reverse while paused "+std::to_string(rate));
+  }
+  check(space()==UiAction::HUD_PLAY,"space resumes");
+  pause(false);
   const auto one=hash("speed-1x",speed),two=hash("speed-2x",speed),five=hash("speed-5x",speed);
   check(one&&two&&five&&one!=two&&two!=five&&one!=five,"three speed states have distinct visible icons");
   pause(true);click(hud.speedButtonRect());syncSpeed();away();capture("speed-paused-2x");

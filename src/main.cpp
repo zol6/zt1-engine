@@ -761,7 +761,7 @@ static void createHud(ResourceManager *rm, World *world, int startingCash) {
   g_speedClock.reset();
   g_hud->setGameSpeed(1);
   g_hud->onGameSpeed=[](int speed) {
-    if (!Features::fastForward || (speed!=1 && speed!=2 && speed!=5)) return;
+    if (!Features::fastForward || (speed!=1 && speed!=2 && speed!=5 && speed!=10 && speed!=20)) return;
     g_gameSpeed=static_cast<float>(speed);
     g_speedClock.clearPending();
   };
@@ -2173,7 +2173,9 @@ static void worldInputs(SDL_Renderer *renderer, ResourceManager *rm,
       g_world->cash = g_sim.unlimited ? 1e300 : g_sim.cash();
       handleToolResult(g_world->mouseUp(in.x, in.y), rm);
     } else if (in.event == InputEvent::RIGHT_CLICK) {
-      rightClickOnMap();
+      const auto speed = g_hud->speedButtonRect();
+      SDL_Point mouse{lx,ly};
+      if (!SDL_PointInRect(&mouse,&speed)) rightClickOnMap();
     }
   }
 }

@@ -692,6 +692,8 @@ private:
   std::function<void(StaffRequest, int)> staffRequest;
   UiLayout *staffPanel = nullptr, *staffList = nullptr;
   int shownStaff = -1, staffFilter = 0, staffListCount = -1;
+  int assignmentOwner = -1;
+  std::vector<std::pair<int, std::string>> assignmentRows;
   std::vector<int> listedStaff;
   bool tracking = false;
   // Staff Information's exhibit list: the row last picked (-1 none)

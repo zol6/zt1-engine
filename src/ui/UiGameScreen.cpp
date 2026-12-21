@@ -4864,8 +4864,12 @@ void UiGameScreen::setupStaffPanels() {
         assignOff();
         UiListBox *l = this->staffPanel ? dynamic_cast<UiListBox *>(this->staffPanel->getElementById(3569)) : nullptr;
         Staff::Member *m = this->staff ? this->staff->member(this->shownStaff) : nullptr;
-        if (l && m && l->getSelectedIndex() >= 0 && l->getSelectedIndex() < (int)m->exhibits.size())
-          m->exhibits.erase(m->exhibits.begin() + l->getSelectedIndex());
+        const int row = l ? l->getSelectedIndex() : -1;
+        if (m && assignmentOwner == m->id && row >= 0 && row < (int)assignmentRows.size()) {
+          auto it = std::find(m->exhibits.begin(), m->exhibits.end(), assignmentRows[row].first);
+          if (it != m->exhibits.end())
+            m->exhibits.erase(it);
+        }
       };
     if (UiButton *b = dynamic_cast<UiButton *>(z->getElementById(3580)))
       b->onClick = [this, assignOff] {
@@ -4885,9 +4889,11 @@ void UiGameScreen::setupStaffPanels() {
         if (UiButton *remove = dynamic_cast<UiButton *>(z->getElementById(3579)))
           remove->setDisabled(false);
         const Staff::Member *m = this->staff ? this->staff->member(this->shownStaff) : nullptr;
-        if (!m || row < 0 || row >= (int)m->exhibits.size())
+        if (!m || assignmentOwner != m->id || row < 0 || row >= (int)assignmentRows.size())
           return;
-        const int ex = m->exhibits[row];
+        const int ex = assignmentRows[row].first;
+        if (std::find(m->exhibits.begin(), m->exhibits.end(), ex) == m->exhibits.end())
+          return;
         float gx = 0, gy = 0;
         if (this->centreOn && this->exhibitGateTile(ex, gx, gy))
           this->centreOn(gx, gy);
@@ -5197,13 +5203,24 @@ void UiGameScreen::refreshStaff() {
       // (zoo.exe 0x47108a: the list refilled, its pick kept, 0x4ef81c;
       // Remove enabled only while a row is picked - slot 0x68 / 0x6c)
       if (UiListBox *l = dynamic_cast<UiListBox *>(z->getElementById(3569))) {
-        if ((int)l->getItemCount() != (int)m->exhibits.size()) {
+        std::vector<std::pair<int, std::string>> rows;
+        for (int ex : m->exhibits)
+          if (const auto *e = this->fences ? this->fences->exhibit(ex) : nullptr)
+            rows.emplace_back(ex, e->name);
+        if (assignmentOwner != m->id || rows != assignmentRows || rows.size() != l->getItemCount()) {
           const int pick = l->getSelectedIndex();
+          const int selected = assignmentOwner == m->id && pick >= 0 && pick < (int)assignmentRows.size()
+                                 ? assignmentRows[pick].first : -1;
           l->clear();
-          for (int ex : m->exhibits)
-            if (const Fences::Exhibit *e = this->fences ? this->fences->exhibit(ex) : nullptr)
-              l->addItem(e->name);
-          l->setSelectedIndex(pick < (int)l->getItemCount() ? pick : -1);
+          int next = -1;
+          for (const auto &[id, name] : rows) {
+            if (id == selected)
+              next = (int)l->getItemCount();
+            l->addItem(name, std::to_string(id));
+          }
+          l->setSelectedIndex(next);
+          assignmentOwner = m->id;
+          assignmentRows = std::move(rows);
         }
         if (UiButton *remove = dynamic_cast<UiButton *>(z->getElementById(3579)))
           remove->setDisabled(l->getSelectedIndex() < 0);

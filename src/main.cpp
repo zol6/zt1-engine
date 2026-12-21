@@ -84,6 +84,7 @@
 #include "ui/UiOptions.hpp"
 #include "ui/UiUpdate.hpp"
 #include "ui/UiGameScreen.hpp"
+#include "ui/RoundHudButton.hpp"
 #include "ui/UiMiniMap.hpp"
 #include "ui/UiStatusImage.hpp"
 #include "ui/UiText.hpp"

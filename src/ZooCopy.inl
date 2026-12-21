@@ -603,11 +603,16 @@ struct ZooCopy {
         int x=b.x+b.w/2,y=b.y+b.h/2;
         tile(b,active);
         auto page=[&](int l,int top,SDL_Color face) {
-          fill({l,top,15,19},dark);fill({l+1,top+1,13,17},face);
-          for(int k=0;k<3;k++) fill({l+3,top+5+k*4,9,1},green);
+          fill({l,top,11,14},dark);fill({l+1,top+1,9,12},face);
+          for(int k=0;k<3;k++) fill({l+3,top+4+k*3,5,1},green);
         };
-        if(!paste) { page(x-10,y-12,gold);page(x-4,y-6,cream); }
-        else { fill({x-10,y-11,20,24},dark);page(x-7,y-8,clip.empty()?SDL_Color{126,141,111,255}:cream);fill({x-5,y-12,10,5},gold); }
+        if(!paste) { page(x-8,y-9,gold);page(x-2,y-4,cream); }
+        else {
+          fill({x-7,y-8,15,18},dark);
+          page(x-5,y-6,clip.empty()?SDL_Color{161,164,152,255}:cream);
+          fill({x-4,y-10,9,5},dark);
+          fill({x-3,y-9,7,3},clip.empty()?SDL_Color{207,208,198,255}:gold);
+        }
       };
       medal(button,mode==Select || mode==Drag,false);
       medal(pasteButton,mode==Paste,true);

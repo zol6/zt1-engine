@@ -1,22 +1,21 @@
     const bool tall=area.h>=680;
-    button={2,246,tall?34:27,tall?33:28};
-    pasteButton={tall?2:31,tall?281:246,button.w,button.h};
-    bpButton={tall?2:60,tall?316:246,button.w,button.h};
+    button={tall?8:2,246,tall?34:27,tall?33:28};
+    pasteButton={tall?8:31,tall?281:246,button.w,button.h};
+    bpButton={tall?8:60,tall?316:246,button.w,button.h};
     bpBox={49,std::max(5,std::min(245,area.h-400)),332,349};
     buttons=!g_hud->isOverPanel(button.x+14,button.y+14) &&
             !g_hud->isOverPanel(bpButton.x+14,bpButton.y+14);
     auto tile=[&](SDL_Rect b,bool active) {
-      fill(b,dark);
-      fill({b.x+1,b.y+1,b.w-2,b.h-2},active||SDL_PointInRect(&mouse,&b)?gold:SDL_Color{142,153,95,255});
-      fill({b.x+3,b.y+3,b.w-6,b.h-6},green);
+      drawRoundHudButton(b,active,SDL_PointInRect(&mouse,&b),
+                         b.x==pasteButton.x && b.y==pasteButton.y && clip.empty(),fill);
     };
     if(buttons || library) {
       tile(bpButton,library);
-      int ix=bpButton.x+bpButton.w/2-9,iy=bpButton.y+bpButton.h/2-8;
-      fill({ix-1,iy-1,20,18},gold);
-      fill({ix,iy,18,16},{52,100,127,255});
+      int ix=bpButton.x+bpButton.w/2-7,iy=bpButton.y+bpButton.h/2-6;
+      fill({ix-1,iy-1,17,15},dark);
+      fill({ix,iy,15,13},{28,79,148,255});
       for(int k=0;k<3;k++) {
-        fill({ix+2+6*k,iy+2,1,12},cream);fill({ix+2,iy+2+5*k,13,1},cream);
+        fill({ix+2+5*k,iy+2,1,9},cream);fill({ix+2,iy+2+4*k,11,1},cream);
       }
       if(!library && SDL_PointInRect(&mouse,&bpButton)) bar(92,bpButton.y,171,"Blueprints (Ctrl+B)",cream);
     }

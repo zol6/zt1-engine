@@ -1,4 +1,5 @@
 #include "UiGameScreen.hpp"
+#include "RoundHudButton.hpp"
 #include "../Shows.hpp"
 
 #include <algorithm>
@@ -6480,20 +6481,16 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
     SDL_Rect dest{r.x, r.y + (r.h-height)/2, int(w*scale), height};
     ZT_RenderCopy(renderer, tex, nullptr, &dest);
   };
-  familyTab = {panel.x+197, panel.y+188, 24, 21};
-  const int tx = familyTab.x, ty = familyTab.y;
-  fill({tx,ty+2,24,17}, dark);
-  fill({tx+2,ty,20,21}, dark);
-  fill({tx+1,ty+2,22,17}, familyOpen || SDL_PointInRect(&mouse,&familyTab) ? cream : SDL_Color{195,178,99,255});
-  fill({tx+3,ty+1,18,19}, familyOpen || SDL_PointInRect(&mouse,&familyTab) ? cream : SDL_Color{195,178,99,255});
-  // A small pedigree linking two parents to a child.
-  fill({tx+6,ty+6,2,5},dark);
-  fill({tx+16,ty+6,2,5},dark);
-  fill({tx+6,ty+10,12,2},dark);
-  fill({tx+11,ty+11,2,5},dark);
-  for (auto [x,y] : {std::pair{4,3}, {14,3}, {9,13}}) {
-    fill({tx+x,ty+y,6,5},dark);
-    fill({tx+x+1,ty+y+1,4,3},SDL_Color{102,157,72,255});
+  familyTab = {panel.x+196, panel.y+190, 22, 22};
+  drawRoundHudButton(familyTab, familyOpen, SDL_PointInRect(&mouse,&familyTab), false, fill);
+  const int tx=familyTab.x+11, ty=familyTab.y+11;
+  fill({tx-4,ty-3,1,4},dark);
+  fill({tx+4,ty-3,1,4},dark);
+  fill({tx-4,ty,9,1},dark);
+  fill({tx,ty,1,4},dark);
+  for (auto [x,y] : {std::pair{-4,-4}, {4,-4}, {0,4}}) {
+    fill({tx+x-2,ty+y-2,5,5},dark);
+    fill({tx+x-1,ty+y-1,3,3},y>0?cream:SDL_Color{99,171,67,255});
   }
   if (!familyOpen) return;
 

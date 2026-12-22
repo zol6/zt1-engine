@@ -1,4 +1,5 @@
 #include "ResourceManager.hpp"
+#include "RockCaveArt.hpp"
 
 #include <SDL3_image/SDL_image.h>
 #include <SDL3/SDL.h>
@@ -171,6 +172,10 @@ bool ResourceManager::hasResource(const std::string &resource_name_raw) {
     return false;
 
   std::string base_name = fixDoubleName(resource_name_raw);
+  if (RockCaves::byArt(base_name)) return true;
+  if (base_name.rfind("scenery/building/z", 0) == 0)
+    for (const auto &c : RockCaves::caves)
+      if (base_name == c.file()) return true;
 
   std::vector<std::string> extensions = {
       "",     ".ini", ".lyt", ".uca", ".ucb", ".ai",  ".txt",
@@ -1005,6 +1010,28 @@ bool ResourceManager::takeAnimationAhead(const std::string &name, Animation *&an
 }
 
 Animation *ResourceManager::loadAnimation(const std::string &name_raw) {
+  const auto path = normalizePath(name_raw);
+  if (const auto *c = RockCaves::byArt(path)) {
+    const bool icon = path.find("/idle") == std::string::npos;
+    auto a = std::make_unique<Animation>();
+    a->frame_count = 1;
+    a->frame_time_in_ms = 100;
+    a->view_count = icon ? 1 : 4;
+    a->world_art = !icon;
+    const char *keys[] = {"SE","SW","NW","NE"};
+    for (int i = 0; i < 4; ++i) {
+      if (icon && path.find("/" + Utils::string_to_lower(keys[i])) == std::string::npos) continue;
+      SDL_Surface *frame = RockCaves::frame(*c, i, icon);
+      if (!frame) return nullptr;
+      std::string key = icon ? "N" : keys[i];
+      a->surfaces[key].push_back(frame);
+      int y = icon ? frame->h / 2 : RockCaves::Painter::anchor;
+      a->anchor_points[key] = {frame->w/2, y};
+      a->anchor_offsets[key] = {0, frame->h/2-y};
+    }
+    a->packAll();
+    return a.release();
+  }
   std::string name = fixDoubleName(name_raw);
 
   // Most names are a folder holding <name>/<last>.ani (ui/sharedui/arowup
@@ -1191,6 +1218,10 @@ ResourceManager::readResources(const std::vector<std::string> &names) {
 }
 
 std::string ResourceManager::getString(uint32_t id) {
+  if (const auto *c = RockCaves::byId(int(id))) return c->name;
+  if (const auto *c = RockCaves::byId(int(id)-30000))
+    return std::string(c->name) + " - " + std::to_string(c->capacity()) +
+           (c->twin ? " animals, 4x3, two entrances" : " animals, 3x3");
   if (string_map.count(id))
     return string_map[id];
   return "";

@@ -4382,7 +4382,8 @@ const Animals::ObjectInfo &Animals::infoOf(const std::string &file) const {
   if (this->rm)
     if (IniReader *ai = this->rm->getIniReader(file)) {
       const std::string ints = "characteristics/integers";
-      o.nameId = ai->getInt(ints, "cnameid", 0);
+      // Larger caves share their original species' shelter preferences.
+      o.nameId = ai->getInt(ints, "cshelterpreference", ai->getInt(ints, "cnameid", 0));
       o.rubbleable = ai->getInt(ints, "crubbleable", 1) != 0;
       // (none given: Non-habitat, as the original's loader leaves it -
       // measured 11-29, the Lab's Play original, Shark World: a lion yard

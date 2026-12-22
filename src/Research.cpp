@@ -1,4 +1,5 @@
 #include "Research.hpp"
+#include "RockCaves.hpp"
 #include "Features.hpp"
 
 // addition: keep saved indices stable even when the option is disabled.
@@ -150,6 +151,22 @@ void Research::build(ResourceManager *rm, const std::vector<std::string> &entrie
           program.effectVal[k] = p->getInt("research", "effectval" + std::to_string(k + 1), 0);
         category.programs.push_back(program);
         delete p;
+      }
+      // Add after the stock programs to preserve their saved indices.
+      if (category.nameId == 23203) {
+        for (const auto &cave : RockCaves::caves) {
+          const auto *item = ItemCatalog::get().find(cave.file());
+          if (!item) continue;
+          ResearchProgram p;
+          p.nameId = cave.id + 10;
+          p.name = item->name;
+          p.icon = item->icon;
+          p.file = "zt1/caves/" + std::string(cave.key);
+          p.target = cave.id;
+          p.order = cave.twin ? 5 : 4;
+          p.cost = cave.twin ? 45.f : 30.f;
+          category.programs.push_back(p);
+        }
       }
       branch.categories.push_back(category);
       delete c;

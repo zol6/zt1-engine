@@ -1,4 +1,5 @@
 #include "ItemCatalog.hpp"
+#include "RockCaves.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -188,6 +189,16 @@ void ItemCatalog::load(ResourceManager *rm, bool force) {
 
   // 3. The entities themselves
   std::unordered_map<std::string, std::string> contents = rm->readResources(files);
+  for (const auto &c : RockCaves::caves) {
+    auto text = RockCaves::definition(rm, c);
+    if (text.empty() || !seen.insert(c.file()).second) continue;
+    rm->provide(c.file(), [text](ResourceManager *) { return text; });
+    files.push_back(c.file());
+    fileSection[c.file()] = "building";
+    fileKey[c.file()] = c.key;
+    registry.insert(c.file());
+    contents[c.file()] = std::move(text);
+  }
   int index = 0;
   for (const std::string &file : files) {
     auto found = contents.find(file);

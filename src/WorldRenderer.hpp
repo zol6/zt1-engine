@@ -46,6 +46,11 @@ public:
 
   // Render terrain layer
   void setTerrainFences(const Fences *fences) { terrainFences = fences; }
+  struct GroundCover {
+    int diagonal;
+    std::vector<std::pair<int, int>> tiles;
+  };
+  const std::vector<GroundCover> &groundCover() const { return coverRows; }
   void renderTerrain(SDL_Renderer *renderer, const WorldMap &map,
                      SpriteDatabase &spriteDB);
   // Some tiles' ground again, over what's been drawn since (a tank's pit
@@ -239,6 +244,7 @@ private:
                    const ZT_Vertex &a, const ZT_Vertex &b,
                    const ZT_Vertex &c);
   void flushBatch(SDL_Renderer *renderer);
+  std::vector<GroundCover> coverRows;
   const std::vector<std::pair<int, int>> *onlyTiles = nullptr; // (renderTerrainTiles; sorted)
 
   // ours: the whole ground's draw calls kept from the last time it was

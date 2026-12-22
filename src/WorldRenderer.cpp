@@ -941,6 +941,16 @@ void WorldRenderer::renderTerrain(SDL_Renderer *renderer, const WorldMap &map,
     vLo = std::max(vLo, static_cast<int>(std::floor((b0 - a1) * 0.5f)) - 1);
     vHi = std::min(vHi, static_cast<int>(std::ceil((b1 - a0) * 0.5f)) + 1);
   }
+  // A vertex column is shared by all tiles on one camera ray. Remember
+  // the lowest projected ground behind it. When a nearer tile rises above
+  // that outline, its surface and walls must also hide intervening sprites.
+  // Cache the rows with the full terrain replay, never with a partial draw.
+  std::vector<float> horizon;
+  if (!onlyTiles) {
+    coverRows.clear();
+    if (unitPx > 0 && map.getMaxHeight() > lowestHeight)
+      horizon.assign(viewU + viewV + 1, -1e30f);
+  }
   // Back-to-front, one view diagonal (u + v = d) at a time
   for (int d = uLo + vLo; d <= uHi + vHi; d++) {
     int uStart = std::max(uLo, d - vHi);
@@ -979,6 +989,18 @@ void WorldRenderer::renderTerrain(SDL_Renderer *renderer, const WorldMap &map,
                          {sx, sy + tileHeight - h[VB] * unitPx},
                          {sx - halfW, sy + halfH - h[VL] * unitPx}};
 
+      if (!horizon.empty()) {
+        const int col = u - v + viewV;
+        if (p[VT].y < horizon[col] - 0.01f ||
+            p[VL].y < horizon[col - 1] - 0.01f || p[VR].y < horizon[col + 1] - 0.01f) {
+          if (coverRows.empty() || coverRows.back().diagonal != d)
+            coverRows.push_back({d, {}});
+          coverRows.back().tiles.emplace_back(x, y);
+        }
+        horizon[col] = std::max(horizon[col], std::max(p[VT].y, p[VB].y));
+        horizon[col - 1] = std::max(horizon[col - 1], p[VL].y);
+        horizon[col + 1] = std::max(horizon[col + 1], p[VR].y);
+      }
       // --- Substrate Layer: cliff faces toward the viewer ---
       // A front edge drops to the matching edge of the neighbour in front.
       // If that neighbour is higher, its face points away and is hidden.
@@ -1235,6 +1257,8 @@ void WorldRenderer::renderTerrain(SDL_Renderer *renderer, const WorldMap &map,
       }
     }
     flushBuckets(renderer);
+    if (!onlyTiles && !coverRows.empty() && coverRows.back().diagonal == d)
+      std::sort(coverRows.back().tiles.begin(), coverRows.back().tiles.end());
   }
 
   flushBatch(renderer);

@@ -1273,7 +1273,9 @@ void World::draw(SDL_Renderer *renderer) {
 
   // Tank water, then the map's objects: entrance, fences, rocks, trees
   {FrameProfile::Scope profile("tank water");fences.drawWater(renderer, worldRenderer, worldMap);}
-  this->drawToolOverlay(renderer);
+  const bool deferOverlay = !worldRenderer.groundCover().empty();
+  if (!deferOverlay)
+    this->drawToolOverlay(renderer);
   if(!Features::dayNightLighting)ambient.drawShadows(renderer, worldRenderer, worldMap);
   std::vector<Fences::Drawable> fenceArt;
   fences.collectPlatformStaff = [this](int tank,float depth,std::vector<Fences::Drawable> &out) {
@@ -1383,6 +1385,16 @@ void World::draw(SDL_Renderer *renderer) {
     }
   // (big animals' strips on the right side of the fences in their columns)
   {FrameProfile::Scope profile("fence ordering");Fences::sideOfFences(fenceArt);}
+  // Rear fence halves end at d + .75. Draw the occluding terrain after
+  // them but before the sprites rooted at the tile centre (d + 1).
+  for (const auto &row : worldRenderer.groundCover()) {
+    Fences::Drawable cover{};
+    cover.depth = row.diagonal + 0.8f;
+    cover.custom = [this, tiles = &row.tiles](SDL_Renderer *r) {
+      worldRenderer.renderTerrainTiles(r, worldMap, SpriteDatabase::get(), *tiles);
+    };
+    fenceArt.push_back(std::move(cover));
+  }
   {FrameProfile::Scope profile("objects draw");placedObjects.draw(renderer, worldRenderer, worldMap, fenceArt, [this](float x, float y) {
     return Features::elevatedPaths &&
            this->walkways.at(static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y))) != nullptr;
@@ -1418,6 +1430,9 @@ void World::draw(SDL_Renderer *renderer) {
     else if (d.art)
       d.art->drawAnchored(renderer, d.sx, d.sy, d.side, d.tinted ? &d.tint : nullptr, d.frame);
   }
+  // Terrain covering rear sprites must not erase the active build outline.
+  if (deferOverlay)
+    this->drawToolOverlay(renderer);
   // The path tool's walkway under the cursor, lit over its deck
   if (this->deckOverlay.size() == 4) {
     int idx[6] = {0, 1, 2, 0, 2, 3};

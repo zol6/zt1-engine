@@ -377,13 +377,30 @@ int Staff::filterAt(const Fences &fences, int x, int y) const {
   return -1;
 }
 
+// Food keeps the exhibit ID from feeding time even after a fence is moved.
+// Protect newly enclosed tiles too, including exhibits awaiting a name.
+static bool foodOnGrounds(const ZooItems::Item &it, const Fences &fences) {
+  if (!Features::clearUnusedFood || it.kind != ZooItems::Kind::Food)
+    return false;
+  const int x = int(std::floor(it.x)), y = int(std::floor(it.y));
+  if (!fences.insideZoo(x, y))
+    return false;
+  for (const auto &ex : fences.exhibits())
+    if (ex.tiles.count({x, y}))
+      return false;
+  return true;
+}
+
 // Nothing to do there any more (the checks of the jobs that free it: the
 // dung gone, Job11 0x4a3f13; the can emptied, Job10 0x481981; the fence
 // mended or gone, Job16 0x59a497)
 // (ours: litter gone and a filter serviced or gone the same way)
 bool Staff::workGone(const WorkEntry &e, const Fences &fences) const {
   switch (e.job) {
-  case Job::Litter:
+  case Job::Litter: {
+    const auto *it = items ? items->item(e.item) : nullptr;
+    return !it || (it->kind == ZooItems::Kind::Food && !foodOnGrounds(*it, fences));
+  }
   case Job::Dung:
     return !this->items || !this->items->item(e.item);
   case Job::Trash: {
@@ -485,9 +502,11 @@ void Staff::noticeWork(const WorldMap &map, const Fences &fences) {
   if (this->items) {
     std::set<int> seen;
     for (const ZooItems::Item &it : this->items->items()) {
-      if (it.kind == ZooItems::Kind::Food)
+      if (it.kind == ZooItems::Kind::Food && !foodOnGrounds(it, fences))
         continue;
       seen.insert(it.id);
+      if (it.kind == ZooItems::Kind::Food && !postedItems.count(it.id))
+        postWork(Job::Litter, int(std::floor(it.x)), int(std::floor(it.y)), it.id, {false, -1, -1}, false);
       if (this->postedItems.count(it.id))
         continue;
       if (it.kind == ZooItems::Kind::Dung && it.exhibit < 0)
@@ -4240,19 +4259,26 @@ void Staff::update(float seconds, const WorldMap &map, Fences &fences) {
           else if (m.job == Job::Filter)
             fences.serviceFilter(m.jobFilter);
           else if (m.job == Job::Litter && this->items) {
-            // The litter on its tile and the four beside it (all eight round
-            // it with cCleanTrashRadius: zoo.exe 0x52d76a)
-            if (const ZooItems::Item *it = this->items->item(m.jobItem)) {
-              int lx = static_cast<int>(std::floor(it->x)), ly = static_cast<int>(std::floor(it->y));
-              bool all = t.cleanTrashRadius > 0;
-              for (int id : this->items->ofKind(ZooItems::Kind::Litter, -1)) {
-                const ZooItems::Item *o = this->items->item(id);
-                int dx = std::abs(static_cast<int>(std::floor(o->x)) - lx), dy = std::abs(static_cast<int>(std::floor(o->y)) - ly);
-                if (id != m.jobItem && dx <= 1 && dy <= 1 && (all || dx + dy <= 1))
-                  this->items->remove(id);
+            const auto *target = items->item(m.jobItem);
+            if (target && target->kind == ZooItems::Kind::Food) {
+              // The player may have rebuilt the enclosure during the walk.
+              if (foodOnGrounds(*target, fences))
+                items->remove(m.jobItem);
+            } else {
+              // The litter on its tile and the four beside it (all eight round
+              // it with cCleanTrashRadius: zoo.exe 0x52d76a)
+              if (const ZooItems::Item *it = this->items->item(m.jobItem)) {
+                int lx = static_cast<int>(std::floor(it->x)), ly = static_cast<int>(std::floor(it->y));
+                bool all = t.cleanTrashRadius > 0;
+                for (int id : this->items->ofKind(ZooItems::Kind::Litter, -1)) {
+                  const ZooItems::Item *o = this->items->item(id);
+                  int dx = std::abs(static_cast<int>(std::floor(o->x)) - lx), dy = std::abs(static_cast<int>(std::floor(o->y)) - ly);
+                  if (id != m.jobItem && dx <= 1 && dy <= 1 && (all || dx + dy <= 1))
+                    this->items->remove(id);
+                }
               }
+              this->items->remove(m.jobItem);
             }
-            this->items->remove(m.jobItem);
           }
           else if (m.job == Job::Dung && this->items) {
             if (const ZooItems::Item *it = this->items->item(m.jobItem))

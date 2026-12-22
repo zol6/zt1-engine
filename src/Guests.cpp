@@ -266,6 +266,15 @@ void Guests::load(ResourceManager *rm) {
     bool enters = false;
     for (const std::string &f : lines)
       enters = enters || lower(f).find("fenterbuilding") != std::string::npos;
+    // The base game supplies only fPlayTime for benches. Expansion
+    // versions already include the entry action and should run unchanged.
+    if (!enters && (name=="bbenchenergy0" || name=="bbenchenergy1" ||
+                    name=="bbencheat0" || name=="bbencheat1") && !lines.empty()) {
+      auto &seat=this->behaviourSets[low];
+      seat=lines;
+      seat.insert(seat.begin(),"fEnterBuilding()");
+      continue;
+    }
     if (name.rfind("breturn", 0) == 0 || name == "binwater" || name == "bsuitidle" || name == "bsuitdrown" ||
         name == "bsurfdrown" || enters || name == "bbadtrick" || name == "bgoodtrick" || name == "bgreattrick")
       this->behaviourSets[low] = lines;
@@ -591,6 +600,15 @@ float Guests::walkSpeed(const Guest &g) const {
       Original::guestWalkRate(static_cast<int>(g.tired), g.basePace ? 0 : Original::guestSpeedVariant(g.id)));
 }
 
+// A bench takes only half a path tile. Keep ordinary routes on the tile
+// grid and refine just the ones that would cross the occupied half.
+static bool clearsBenches(const WorldIndex *index, float x, float y, float tx, float ty) {
+  if (!index) return true;
+  auto free = [&](int a, int b) { return !index->benchAt(a,b); };
+  return free(int(std::floor(2*tx)),int(std::floor(2*ty))) &&
+         Pathfinder::clearLine(2*x,2*y,2*tx,2*ty,free,[](int,int,int,int){return true;});
+}
+
 bool Guests::walkTo(Guest &g, int tx, int ty, float speed, bool emergency, int inside) {
   int sx = static_cast<int>(std::floor(g.x)), sy = static_cast<int>(std::floor(g.y));
   // The route finder's tile cost for a guest (zoo.exe 0x43a8fb, class slot
@@ -616,10 +634,45 @@ bool Guests::walkTo(Guest &g, int tx, int ty, float speed, bool emergency, int i
   auto step = [&](int x, int y, int nx, int ny) { return canStep(x, y, nx, ny, inside); };
   auto cost = [&](int x, int y) { return walkable(x, y) ? 1.0f : std::max(1.0f, offCost); };
   std::vector<std::pair<int, int>> tiles;
+  auto refine = [&](std::vector<std::pair<float,float>> &points) {
+    for (size_t i=1;i<points.size();++i) {
+      auto [x,y]=points[i-1];
+      auto [u,v]=points[i];
+      if (clearsBenches(index,x,y,u,v)) continue;
+      auto free = [&](int a,int b) {
+        return !index->benchAt(a,b) && ((a/2==tx && b/2==ty) || pass(a/2,b/2));
+      };
+      auto edge = [&](int a,int b,int c,int d) {
+        return (a/2==c/2 && b/2==d/2) || step(a/2,b/2,c/2,d/2);
+      };
+      auto weight = [&](int a,int b) { return cost(a/2,b/2); };
+      // The goal itself is exempt from Pathfinder's pass test. Explicitly
+      // choose a free quarter, closest to the requested point.
+      int gx=-1,gy=-1;
+      float best=1e9f;
+      for(int a=2*tx;a<2*tx+2;++a) for(int b=2*ty;b<2*ty+2;++b) {
+        float d=std::hypot(a+.5f-2*points.back().first,b+.5f-2*points.back().second);
+        if(free(a,b) && d<best) { best=d; gx=a; gy=b; }
+      }
+      if(gx<0 || !Pathfinder::find(2*map->getWidth(),2*map->getHeight(),
+          int(std::floor(2*g.x)),int(std::floor(2*g.y)),gx,gy,free,edge,tiles,80000,
+          open ? Pathfinder::Cost(weight) : Pathfinder::Cost())) return false;
+      points={{2*g.x,2*g.y}};
+      for(size_t j=1;j<tiles.size();++j)
+        points.emplace_back(tiles[j].first+.5f,tiles[j].second+.5f);
+      if(points.size()==1) points.emplace_back(gx+.5f,gy+.5f);
+      Pathfinder::smooth(points,free,edge);
+      for(auto &p:points) { p.first*=.5f; p.second*=.5f; }
+      break;
+    }
+    return true;
+  };
   // (already on the tile: a step to its middle - arrived, as the original's
   // checkArrived finds it there, not a walk that failed)
   if (sx == tx && sy == ty) {
-    g.path.assign(1, {tx + 0.5f, ty + 0.5f});
+    std::vector<std::pair<float,float>> points{{g.x,g.y},{tx+.5f,ty+.5f}};
+    if (!refine(points)) return false;
+    g.path.assign(points.begin()+1,points.end());
     g.pathAt = 0;
     const bool walkingPace = speed == this->typeList[g.type].speed;
     g.speed = walkingPace ? walkSpeed(g) : speed;
@@ -637,6 +690,7 @@ bool Guests::walkTo(Guest &g, int tx, int ty, float speed, bool emergency, int i
   for (size_t i = 1; i < tiles.size(); i++)
     points.push_back({tiles[i].first + lane(this->rng), tiles[i].second + lane(this->rng)});
   Pathfinder::smooth(points, pass, step);
+  if (!refine(points)) return false;
   g.path.assign(points.begin() + 1, points.end());
   g.pathAt = 0;
   // (walking: its rate set by its tiredness as the move starts - 0x42250a)
@@ -949,6 +1003,10 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
     float d = std::hypot(o.x - g.x, o.y - g.y);
     if (d > radius && only < 0)
       continue;
+    // For a rest, favour a free public bench over a dining seat when
+    // the detour is at most four tiles. Keep the actual search radius.
+    if (need=="energy" && b.typeName=="bench" && only<0)
+      d-=4.f;
     // (a full trash can: none of its rubbish taken)
     if (need == "trash" && o.trashCan && o.fill >= 24)
       continue;
@@ -1025,6 +1083,8 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
           buildingPoint(o, px, py, ex, ey);
           const int tx = static_cast<int>(std::floor(ex)), ty = static_cast<int>(std::floor(ey));
           const float d2 = (ex - g.x) * (ex - g.x) + (ey - g.y) * (ey - g.y);
+          if (b.typeName=="bench" && index && index->benchAt(int(2*ex),int(2*ey)))
+            continue;
           if (walkable(tx, ty) && d2 < nearest) {
             nearest = d2;
             slotAt = static_cast<int>(k);
@@ -1108,6 +1168,15 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
     return false;
   }
   g.guide = -1; g.tourHeard = false;
+  if (bestSlot>=0 && objs[best].typeName=="bench") {
+    const auto &o=objs[best];
+    const auto &seat=infoOf(PlacedObjects::fileOf(o)).slots[bestSlot];
+    float x,y;
+    buildingPoint(o,seat.ex,seat.ey,x,y);
+    const auto end=g.path.back();
+    if (int(x)==bx && int(y)==by && clearsBenches(index,end.first,end.second,x,y))
+      g.path.emplace_back(x,y);
+  }
   g.building = best;
   g.slot = bestSlot;
   g.sitStep = -1;
@@ -4601,6 +4670,19 @@ void Guests::update(float seconds, int zooRating, double admission) {
       // corner crossings, before changing position.
       const float nextX = dist <= step ? tx : g.x + dx / dist * step;
       const float nextY = dist <= step ? ty : g.y + dy / dist * step;
+      // A loaded route or a newly placed bench may invalidate a segment.
+      if (g.state!=State::Water && !g.hidden && !g.ride &&
+          !clearsBenches(index,g.x,g.y,nextX,nextY)) {
+        const auto goal=g.path.back();
+        if (!walkTo(g,int(goal.first),int(goal.second),g.speed,g.state==State::Fleeing,
+                    fences->exhibitAt(int(g.x),int(g.y)))) {
+          g.building=-1;
+          g.need.clear();
+          g.state=State::Walking;
+          play(g,"stand",.5f);
+        }
+        continue;
+      }
       const int gx=int(std::floor(g.x)), gy=int(std::floor(g.y));
       if (g.state != State::Water && !g.hidden && !g.ride &&
           (gx!=int(std::floor(nextX)) || gy!=int(std::floor(nextY)))) {

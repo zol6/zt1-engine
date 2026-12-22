@@ -77,6 +77,7 @@ void WorldIndex::rebuild(const WorldMap &map, const PlacedObjects &objects, cons
   this->h = map.getHeight();
   this->grid.assign(static_cast<size_t>(this->w) * this->h, What::Nothing);
   this->quarters.assign(static_cast<size_t>(this->w) * this->h, 0);
+  this->benches.assign(this->grid.size(), 0);
   this->avoiders.assign(static_cast<size_t>(this->w) * this->h, 0);
   // The map's objects (rocks, trees, the entrance building)
   for (const PlacedObjects::Object &o : objects.objects()) {
@@ -90,6 +91,7 @@ void WorldIndex::rebuild(const WorldMap &map, const PlacedObjects &objects, cons
       std::swap(fx, fy);
     float hx = fx / 4.0f, hy = fy / 4.0f; // half the footprint, in tiles
     What what = o.className == "building" ? What::Building : What::Object;
+    const bool bench = Utils::string_to_lower(o.typeName) == "bench";
     const bool avoids = o.className != "building" && this->avoidEdges(o.subClass, o.typeName, rm);
     // The quarter-tiles it covers (zoo.exe keeps four object slots a tile:
     // a quarter is taken when its middle is under the footprint), and a
@@ -104,6 +106,8 @@ void WorldIndex::rebuild(const WorldMap &map, const PlacedObjects &objects, cons
           this->addBlock(tx, ty, 1, 1, what);
           if (tx >= 0 && ty >= 0 && tx < this->w && ty < this->h) {
             const size_t cell = static_cast<size_t>(ty) * this->w + tx;
+            if (bench)
+              this->benches[cell] |= static_cast<unsigned char>(1 << ((qx & 1) + 2 * (qy & 1)));
             this->quarters[cell] |= static_cast<unsigned char>(1 << ((qx & 1) + 2 * (qy & 1)));
             this->avoiders[cell] |= avoids ? 1 : 0;
           }
@@ -115,6 +119,12 @@ void WorldIndex::rebuild(const WorldMap &map, const PlacedObjects &objects, cons
     const Fences::FilterType &k = fences.filterType(f.file);
     this->addBlock(f.x, f.y, k.footprintX, k.footprintY, What::Filter);
   }
+}
+
+bool WorldIndex::benchAt(int x, int y) const {
+  if (x < 0 || y < 0 || x >= 2*w || y >= 2*h || benches.empty())
+    return false;
+  return (benches[size_t(y/2)*w+x/2] & (1 << ((x&1)+2*(y&1)))) != 0;
 }
 
 int WorldIndex::quarterMask(int x, int y) const {

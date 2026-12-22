@@ -37,6 +37,7 @@ public:
   // object's footprint holds (bits 0-3: NW, NE, SW, SE) and whether one of
   // those objects is a scenery of cAvoidEdges 1 (the object's class slot
   // 0xb4, type +0x56: sceneryTypeLoad 0x4ba5b0)
+  bool benchAt(int halfX, int halfY) const;
   int quarterMask(int x, int y) const;
   bool quarterAvoids(int x, int y) const;
 
@@ -60,7 +61,7 @@ public:
 private:
   int w = 0, h = 0;
   std::vector<What> grid;
-  std::vector<unsigned char> quarters, avoiders;
+  std::vector<unsigned char> quarters, avoiders, benches;
   std::map<std::string, bool> avoidCache;
   bool avoidEdges(const std::string &subClass, const std::string &type, ResourceManager *rm);
   // Movers bucketed by tile (index -> first in 'movers', linked)

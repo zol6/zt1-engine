@@ -9294,6 +9294,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
               static_cast<int>(m.escaped));
     capture("save_view");
 #include "AnimalCrateChecks.inl"
+#include "ShelterChecks.inl"
 #include "CompostChecks.inl"
 #include "BenchChecks.inl"
 #include "RockCaveChecks.inl"

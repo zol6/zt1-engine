@@ -5493,7 +5493,9 @@ World::ToolResult World::mouseDown(int x, int y) {
         int o = this->placedObjects.pick(lx, ly, worldRenderer, worldMap);
         if (o >= 0) {
           const auto &obj = this->placedObjects.objects()[o];
-          if (this->placedObjects.protectedGate(obj) ||
+          const auto *selectedItem=ItemCatalog::get().find(PlacedObjects::fileOf(obj));
+          if ((selectedItem && selectedItem->members.count("shelters")) ||
+              this->placedObjects.protectedGate(obj) ||
               (!obj.label.empty() && (obj.bought || obj.className != "building" ||
                                       obj.subClass == "building" || obj.structure)))
             r.building = obj.id;

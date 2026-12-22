@@ -228,6 +228,18 @@ UiGameScreen::UiGameScreen(ResourceManager *resource_manager,
       "font=3452\nfontsize=3453\nborder=0\ntransparent=1\nshadowtext=1\nlayer=7\n"
       "forecolor=255\nforecolor=228\nforecolor=173\n";
   });
+  resource_manager->provide("ui/infoncm.lyt", [](ResourceManager *rm) {
+    return rm->getGameText("ui/infoncm.lyt") +
+      "\n[ShelterSummary]\ntype=UIText\nid=71120\nx=30\ny=88\ndx=160\ndy=fitfont\n"
+      "font=3452\nfontsize=3453\ntransparent=1\nshadowtext=1\nlayer=6\n"
+      "forecolor=253\nforecolor=218\nforecolor=88\n"
+      "[ShelterAnimals]\ntype=UIText\nid=71121\nx=30\ny=107\ndx=140\ndy=89\n"
+      "font=3452\nfontsize=3453\ntransparent=1\nshadowtext=1\nlayer=6\n"
+      "forecolor=255\nforecolor=228\nforecolor=173\n"
+      "[ShelterScroll]\ntype=UIScrollBar\nid=71122\nlayer=7\n"
+      "animation=ui/sharedui/scrolbck/scrolbck\nupArrow=ui/sharedui/arowup/arowup\n"
+      "thumb=ui/sharedui/thumb/thumb\ndownArrow=ui/sharedui/arowdn/arowdn\n";
+  });
   resource_manager->provide("ui/infocom.lyt", [](ResourceManager *rm) {
     std::string rates;
     for (int i=0;i<2;++i) {
@@ -5944,6 +5956,12 @@ void UiGameScreen::showBuilding(int id) {
     return;
   this->openInfo(commerce ? 21 : 20);
   this->shownBuilding = id;
+  if (auto *list=dynamic_cast<UiText*>(z->getElementById(71121))) {
+    if (!list->scrollLinked())
+      if (auto *bar=dynamic_cast<UiScrollBar*>(z->getElementById(71122)))
+        list->linkScrollBar(bar);
+    list->setScrollPosition(0);
+  }
   int nameId = commerce ? 4502 : 4602;
   if (UiElement *n = z->getElementById(nameId))
     n->setHidden(false);
@@ -6288,7 +6306,46 @@ void UiGameScreen::refreshBuilding() {
       if (UiElement *img = z->getElementById(4567 + slot))
         img->setHidden(true);
   } else {
-    text(4602, o->label);
+    const auto fileName=PlacedObjects::fileOf(*o);
+    const auto *item=ItemCatalog::get().find(fileName);
+    const bool shelter=item && item->members.count("shelters");
+    const auto *statusButton=dynamic_cast<UiButton*>(z->getElementById(4675));
+    const bool showShelter=shelter && (!statusButton || statusButton->isToggledOn());
+    for (int id : {4669,4661,4664,4663,4666,4665,4662,4667,4668,4695,4696})
+      if (auto *el=z->getElementById(id)) el->setHidden(shelter);
+    for (int id : {71120,71121,71122})
+      if (auto *el=z->getElementById(id)) el->setHidden(!showShelter);
+    text(4602, o->label.empty() && shelter ? item->name : o->label);
+    if (showShelter && this->animals) {
+      // Read the same slot restrictions as Animals::slotHasRoom.
+      static std::map<std::string,std::string> species;
+      auto [it,first]=species.try_emplace(fileName);
+      if (first) {
+        std::unique_ptr<IniReader> ai(this->resource_manager->getIniReader(fileName));
+        std::set<std::string> names;
+        if (ai) for (const auto &slot:ai->getList("slots","name")) {
+          if (ai->getInt(slot,"isreturnslot",0)) continue;
+          const auto ids=ai->getIntList(slot,"id");
+          for (const auto &t:this->animals->types())
+            if (ids.empty() || std::find(ids.begin(),ids.end(),t.nameId)!=ids.end())
+              names.insert(this->resource_manager->getString(t.nameId));
+        }
+        for (const auto &name:names) if (!name.empty()) it->second+="\n"+name;
+      }
+      int count=0;
+      std::string occupants;
+      for (const auto &m:this->animals->members())
+        if (m.building==o->id && m.inside) {
+          ++count;
+          occupants+="\n"+m.name;
+        }
+      text(71120,"Inside  "+std::to_string(count)+" / "+std::to_string(item->capacity)+
+           "  |  Free  "+std::to_string(std::max(0,item->capacity-count)));
+      auto *list=dynamic_cast<UiText*>(z->getElementById(71121));
+      std::string rows=(count ? "Inside now"+occupants : std::string("Empty"))+
+                       "\nSuitable for:"+it->second;
+      if (list && list->getText()!=rows) list->setMessage(rows);
+    }
     text(4668, std::to_string(months));
     // Programs (an animal house: zoo.exe 0x61794a): up to five, cheapest
     // first, each its picture; the picked one's name, upkeep and the

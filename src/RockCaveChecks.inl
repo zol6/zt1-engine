@@ -1,6 +1,23 @@
 if (std::getenv("ZT_CAVE_CHECKS")) {
       std::ofstream log(outDir + "/caves.txt");
       auto &catalog = ItemCatalog::get();
+      int checked=0;
+      for (auto *item : catalog.inCategory("shelters",false)) {
+        const int id=item->nameId;
+        if (id<8100 || id>8122) continue;
+        int expected=0;
+        switch(id) {
+        case 8100: case 8102: case 8103: case 8105: case 8108: case 8111: case 8121: expected=6; break;
+        case 8106: case 8109: case 8112: case 8122: expected=12; break;
+        default: continue;
+        }
+        std::unique_ptr<IniReader> ai(rm->getIniReader(item->file));
+        log<<item->name<<" capacity "<<item->capacity<<std::endl;
+        if (!ai || item->capacity!=expected || ai->getInt("characteristics/integers","ccapacity")!=expected ||
+            ai->getInt("slot","capacity")!=expected) return 17;
+        ++checked;
+      }
+      log<<"checked stock shelters "<<checked<<std::endl;
       auto &rs = Research::get();
       auto *b = rs.branch(0);
       if (!b) return 1;
@@ -50,6 +67,25 @@ if (std::getenv("ZT_CAVE_CHECKS")) {
         log << item->name << " $" << item->cost << " " << item->icons.size() << " icons" << std::endl;
         if(world->objectFit(item->file,x,y,4)!=Fences::Fit::Ok || !objects.add(item->file,x,y,4))return 6;
         placed.push_back(objects.objects().back().id);
+      }
+      // Visual check: standard, large and twin shelters at the same scale.
+      SDL_SetRenderDrawColor(renderer, 76,100,46,255);
+      SDL_RenderClear(renderer);
+      for (int j=0;j<2;++j) {
+        const auto *stock=catalog.findName(j?8102:8100);
+        std::unique_ptr<Animation> base(rm->getAnimation(j?"objects/rckcave2/idle/idle":"objects/rckcave1/idle/idle"));
+        if (!stock || !base) return 16;
+        for(int k=0;k<2;k++) {
+          auto side=k?CompassDirection::SW:CompassDirection::SE;
+          float y=104.f+166*(2*j+k);
+          base->drawAnchored(renderer,150,y,side);
+          for(int n=0;n<2;n++)
+            objects.byId(placed[2*n+j])->art->drawAnchored(renderer,440.f+310*n,y,side);
+        }
+      }
+      if(auto *shot=SDL_RenderReadPixels(renderer,nullptr)) {
+        IMG_SavePNG(shot,(outDir+"/comparison.png").c_str());
+        SDL_DestroySurface(shot);
       }
       world->reindex();
       world->centreOn(X,Y);

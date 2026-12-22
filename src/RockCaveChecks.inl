@@ -63,12 +63,12 @@ if (std::getenv("ZT_CAVE_CHECKS")) {
       for(int i=0;i<4;i++) {
         auto *item=catalog.findName(59020+i);
         if(!item || !catalog.isAvailable(*item))return 4;
-        float x=X+(i%2 ? 2.5f : -2.5f)+(i>=2?.5f:0.f),y=Y+(i>=2?2.5f:-2.5f);
+        float x=X+(i%2 ? 2.5f : -2.5f),y=Y+(i>=2?2.f:-2.5f);
         std::unique_ptr<IniReader> ai(rm->getIniReader(item->file));
         const std::string ints="characteristics/integers";
         if (!ai || ai->getInt(ints,"ccapacity")!=(i>=2?12:8) ||
             ai->getIntList("slot","entrpos").size()!=(i>=2?4:2) ||
-            ai->getInt(ints,"cfootprintx")!=(i>=2?8:6) || ai->getInt(ints,"cfootprinty")!=6) return 5;
+            ai->getInt(ints,"cfootprintx")!=6 || ai->getInt(ints,"cfootprinty")!=(i>=2?4:6)) return 5;
         log << item->name << " $" << item->cost << " " << item->icons.size() << " icons" << std::endl;
         if(world->objectFit(item->file,x,y,4)!=Fences::Fit::Ok || !objects.add(item->file,x,y,4))return 6;
         placed.push_back(objects.objects().back().id);
@@ -111,6 +111,14 @@ if (std::getenv("ZT_CAVE_CHECKS")) {
         auto *o=world->objectsMutable().byId(placed[i]);
         if(!o || !o->art || !catalog.isAvailable(*catalog.findName(59020+i)))return 8;
       }
+      for (int i=2;i<4;i++) {
+        const auto *o=world->objectsMutable().byId(placed[i]);
+        int count=0;
+        for(int dy=-2;dy<=2;++dy) for(int dx=-2;dx<=2;++dx)
+          count+=world->getIndex().blocked(int(o->x)+dx,int(o->y)+dy);
+        log<<"restored footprint "<<count<<std::endl;
+        if(count!=6) return 19;
+      }
       log<<"placed and restored all four caves"<<std::endl;
       auto &animals=world->getAnimals();
       auto &terrain=world->getMap();
@@ -121,8 +129,8 @@ if (std::getenv("ZT_CAVE_CHECKS")) {
         int capacity=i>=2?12:8;
         std::vector<int> ids;
         for(int n=0;n<=capacity;n++) {
-          float dx=i>=2 ? (n%2?.5f:-.5f) : 0;
-          int id=animals.adopt(type,false,obj->x+dx,obj->y+2.7f,terrain,fences,true);
+          float dx=i>=2 ? (n%2?1.f:-1.f) : 0;
+          int id=animals.adopt(type,false,obj->x+dx,obj->y+(i>=2?2.2f:2.7f),terrain,fences,true);
           auto *m=animals.member(id);
           if(!m)return 9;
           m->boxed=false;

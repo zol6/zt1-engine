@@ -63,8 +63,8 @@ inline std::string definition(ResourceManager *rm, const Spec &c) {
   field("cNameID", c.id);
   field("cShelterPreference", c.base());
   field("cHelpID", c.id);
-  field("cFootprintX", c.twin ? 8 : 6);
-  field("cFootprintY", 6);
+  field("cFootprintX", 6);
+  field("cFootprintY", c.twin ? 4 : 6);
   field("cHeight", c.twin ? 5 : 4);
   field("cCapacity", c.capacity());
   for (auto key : {"chabitat", "clocation", "cshelter", "chideuser", "ctimeinside",
@@ -77,12 +77,12 @@ inline std::string definition(ResourceManager *rm, const Spec &c) {
   field("capacity", c.capacity());
   text += "slotpos=0\nslotpos=0\nfacing=0\n";
   // A single shared capacity, two independently reachable doorways.
-  for (int x : c.twin ? std::vector<int>{-32,32} : std::vector<int>{0}) {
+  for (int x : c.twin ? std::vector<int>{-64,64} : std::vector<int>{0}) {
     field("entrpos", x);
-    field("entrpos", 128);
+    field("entrpos", c.twin ? 96 : 128);
   }
-  field("exitpos", c.twin ? -32 : 0);
-  field("exitpos", 128);
+  field("exitpos", c.twin ? -64 : 0);
+  field("exitpos", c.twin ? 96 : 128);
   return text;
 }
 } // namespace RockCaves

@@ -20,7 +20,7 @@ struct Painter {
     return v ^ (v >> 16);
   }
   Pixel project(Point p) const {
-    float u = p.y, v = -p.x;
+    float u = spec.twin ? p.y*.80f : p.y, v = spec.twin ? -p.x*.94f : -p.x;
     for (int i = 0; i < turn; ++i) { float old = u; u = -v; v = old; }
     return {W/2 + 26*(u-v), anchor + 13*(u+v) - 28*p.z, u+v+p.z};
   }

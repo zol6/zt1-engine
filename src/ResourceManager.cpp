@@ -1230,7 +1230,7 @@ std::string ResourceManager::getString(uint32_t id) {
   if (const auto *c = RockCaves::byId(int(id))) return c->name;
   if (const auto *c = RockCaves::byId(int(id)-30000))
     return std::string(c->name) + " - " + std::to_string(c->capacity()) +
-           (c->twin ? " animals, 4x3, two entrances" : " animals, 3x3");
+           (c->twin ? " animals, 3x2, two entrances" : " animals, 3x3");
   if (string_map.count(id))
     return string_map[id];
   return "";

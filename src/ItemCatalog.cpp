@@ -288,6 +288,8 @@ void ItemCatalog::load(ResourceManager *rm, bool force) {
     item.tankFence = std::find(ai.order.begin(), ai.order.end(), "tankfence") != ai.order.end();
     item.habitatFence = item.habitatFence || item.tankFence;
     item.capacity = integer("ccapacity");
+    if (item.members.count("shelters"))
+      item.capacity = RockCaves::shelterCapacity(item.nameId, item.capacity);
     item.prefIconId = integer("cpreficonid");
     item.prefIcon = value("characteristics/strings", "cpreficon");
     item.name = item.nameId ? rm->getString(item.nameId) : "";

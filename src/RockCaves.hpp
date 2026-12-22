@@ -4,6 +4,12 @@
 #include <string>
 
 namespace RockCaves {
+// Stock animal shelters only. Leave the guest buildings, custom content
+// and the two new cave sizes at their configured capacities.
+inline int shelterCapacity(int id, int original) {
+  if (id < 8100 || id > 8122) return original;
+  return original == 4 ? 6 : original == 6 ? 12 : original;
+}
 struct Spec {
   int id;
   const char *key, *name;

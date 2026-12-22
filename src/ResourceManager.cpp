@@ -914,13 +914,22 @@ IniReader *ResourceManager::getIniReader(const std::string &name_raw) {
   if (loc.empty() || actual_key.back() == '/')
     return new IniReader((void *)"", 0);
 
-  // [PATCH] Handle loose files for IniReader
-  if (loc.find(".ztd") == std::string::npos &&
-      loc.find(".ZTD") == std::string::npos) {
-    return new IniReader(loc);
+  const bool loose = loc.find(".ztd") == std::string::npos && loc.find(".ZTD") == std::string::npos;
+  IniReader *ai = loose ? new IniReader(loc) : ZtdFile::getIniReader(loc, actual_key);
+  if (ai && name.rfind("scenery/", 0) == 0) {
+    const std::string section = "characteristics/integers";
+    if (ai->getInt(section, "cshelter", 0)) {
+      const int original = ai->getInt(section, "ccapacity", 0);
+      const int capacity = RockCaves::shelterCapacity(ai->getInt(section, "cnameid", 0), original);
+      if (capacity != original) {
+        ai->set(section, "ccapacity", std::to_string(capacity));
+        for (const auto &slot : ai->getList("slots", "name"))
+          if (ai->getInt(slot, "capacity", 0) == original)
+            ai->set(slot, "capacity", std::to_string(capacity));
+      }
+    }
   }
-
-  return ZtdFile::getIniReader(loc, actual_key);
+  return ai;
 }
 
 Pallet *ResourceManager::getPallet(const std::string &name_raw) {

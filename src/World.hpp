@@ -371,6 +371,7 @@ public:
     const std::string &bulldozeName() const { return bulldozeTip; }
     // What the cursor's tool would cost there, and where (for its label)
     int hoverCost() const { return hoverPrice; }
+    int previewPieceCount() const;
     // The zoo's cash, for what can be bought (the game sets it before each
     // click; unlimited until then)
     double cash = 1e300;

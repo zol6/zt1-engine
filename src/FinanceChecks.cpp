@@ -389,6 +389,7 @@ int runFinanceChecks(World &world, UiGameScreen &hud, ZooSim &sim, ResourceManag
     world.cash = 1;
     world.mouseDown(x0, y0);
     world.mouseMove(x1, y1);
+    check("preview counts four fence pieces", world.previewPieceCount() == 4);
     World::ToolResult r = world.mouseUp(x1, y1);
     int laid = 0;
     for (int i = 0; i < 4; i++)
@@ -714,6 +715,7 @@ int runFinanceChecks(World &world, UiGameScreen &hud, ZooSim &sim, ResourceManag
     for (int i = 1; i <= 4; i++) {
       centre(X + i, ly, x1, y1);
       world.mouseMove(x1, y1);
+      check("preview counts path tiles across water", world.previewPieceCount() == i + 1);
     }
     World::ToolResult r = world.mouseUp(x1, y1);
     int laid = 0;

@@ -4783,6 +4783,27 @@ void World::mouseMove(int x, int y) {
   this->hoverPrice = this->fencePreviewPrice();
 }
 
+// Count buildable pieces independently of terrain surcharges and deck prices.
+int World::previewPieceCount() const {
+  int count = 0;
+  if (fenceTool >= 0 && dragging) {
+    for (const auto &p : fences.preview)
+      if (p.second && fences.canPlace(p.first, worldMap))
+        ++count;
+  } else if (!pathTool.empty() && (line.active || isBridgePlan())) {
+    for (const auto &p : deckPreview)
+      if (p.ok && (p.ground ? canLayPath(p.x, p.y) : !walkways.at(p.x, p.y)))
+        ++count;
+  } else if (!pathTool.empty() && pathDragging) {
+    for (const auto &p : pathPreview)
+      if (p.second == Fences::Fit::Ok && canLayPath(p.first.first, p.first.second))
+        ++count;
+  } else {
+    return -1;
+  }
+  return count;
+}
+
 int World::fencePreviewPrice() const {
   int sum = 0;
   for (const auto &p : this->fences.preview)

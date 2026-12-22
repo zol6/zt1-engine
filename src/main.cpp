@@ -3077,6 +3077,9 @@ static void drawToolCost(SDL_Renderer *renderer, ResourceManager *rm) {
                       ? "-"
                       : "") +
                       formatMoney(g_world->hoverCost(), false);
+  const int pieces = g_world->previewPieceCount();
+  if (pieces >= 0)
+    label = std::to_string(pieces) + "x  " + label;
   SDL_Texture *text = rm->getStringTexture(renderer, 4136, label,
                                            SDL_Color{255, 223, 41, 255}, 4137);
   if (!text)
@@ -3084,6 +3087,12 @@ static void drawToolCost(SDL_Renderer *renderer, ResourceManager *rm) {
   int w = 0, h = 0;
   rm->getTextSize(text, &w, &h);
   SDL_Rect r = {g_mouseX + static_cast<int>(14 * t.scale), g_mouseY - h / 2, w, h};
+  if (pieces >= 0) {
+    int width = 0;
+    SDL_GetCurrentRenderOutputSize(renderer, &width, nullptr);
+    if (r.x + w > width)
+      r.x = std::max(0, g_mouseX - w - static_cast<int>(14 * t.scale));
+  }
   if (g_world->isBulldozing())
     r = {g_mouseX + static_cast<int>(6 * t.scale), g_mouseY + static_cast<int>(8 * t.scale), w, h};
   ZT_RenderCopy(renderer, text, nullptr, &r);

@@ -8,6 +8,12 @@ namespace RockCaves {
 // and the two new cave sizes at their configured capacities.
 inline int shelterCapacity(int id, int original) {
   if (id < 8100 || id > 8122) return original;
+  // Stable, elephant house and giraffe house use a separate size scale.
+  if (id == 8113 && original == 2) return 4;
+  if (id >= 8114 && id <= 8119) {
+    if (original == 3) return 6;
+    if (original == 5) return 12;
+  }
   return original == 4 ? 6 : original == 6 ? 12 : original;
 }
 struct Spec {

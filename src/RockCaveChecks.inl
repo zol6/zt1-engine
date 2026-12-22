@@ -7,6 +7,10 @@ if (std::getenv("ZT_CAVE_CHECKS")) {
         if (id<8100 || id>8122) continue;
         int expected=0;
         switch(id) {
+        case 8104: case 8107: case 8110: case 8120: expected=2; break;
+        case 8113: expected=4; break;
+        case 8114: case 8116: case 8118: expected=6; break;
+        case 8115: case 8117: case 8119: expected=12; break;
         case 8100: case 8102: case 8103: case 8105: case 8108: case 8111: case 8121: expected=6; break;
         case 8106: case 8109: case 8112: case 8122: expected=12; break;
         default: continue;
@@ -18,6 +22,7 @@ if (std::getenv("ZT_CAVE_CHECKS")) {
         ++checked;
       }
       log<<"checked stock shelters "<<checked<<std::endl;
+      if (checked!=22) return 18;
       auto &rs = Research::get();
       auto *b = rs.branch(0);
       if (!b) return 1;

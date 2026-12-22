@@ -229,7 +229,17 @@ UiGameScreen::UiGameScreen(ResourceManager *resource_manager,
       "forecolor=255\nforecolor=228\nforecolor=173\n";
   });
   resource_manager->provide("ui/infocom.lyt", [](ResourceManager *rm) {
-    return rm->getGameText("ui/infocom.lyt") +
+    std::string rates;
+    for (int i=0;i<2;++i) {
+      auto id=std::to_string(71111+i), y=std::to_string(43+19*i);
+      rates+="\n[Compost"+id+"]\ntype=UIButton\nid="+id+"\nx=84\ny="+y+
+        "\nanimation=ui/sharedui/checkbx/checkbx\nstate=2048\nlayer=7\ntransparent=1\n";
+      rates+="\n[Rate"+id+"]\ntype=UIText\nid="+std::to_string(71113+i)+
+        "\nx=106\ny="+std::to_string(45+19*i)+"\ndx=74\ndy=fitfont\nalias="+id+
+        "\nfont=3452\nfontsize=3453\nborder=0\ntransparent=1\nshadowtext=1\nlayer=7\n"
+        "forecolor=255\nforecolor=228\nforecolor=173\n";
+    }
+    return rm->getGameText("ui/infocom.lyt") + rates +
       "\n[LinkedShow]\ntype=UIText\nid=71110\nx=15\ny=190\ndx=177\ndy=18\n"
       "font=3452\nfontsize=3453\nborder=0\ntransparent=1\nshadowtext=1\nlayer=7\n"
       "forecolor=255\nforecolor=228\nforecolor=173\n";
@@ -6199,6 +6209,25 @@ void UiGameScreen::refreshBuilding() {
   int months = buildingMonthsOpen(this->sim, this->fences, this->monthNumber, *o);
   if (open21) {
     text(4502, o->label);
+    const bool compost=o->typeName=="compost";
+    for (int id : {4699,4555,4556,4557})
+      if (auto *element=z->getElementById(id)) element->setHidden(compost);
+    for (int i=0;i<2;++i) {
+      const float rate=i?10000.f:5000.f;
+      if (auto *label=dynamic_cast<UiText*>(z->getElementById(71113+i))) {
+        label->setHidden(!compost);
+        if (compost) label->setText(i?"$10,000":"$5,000");
+      }
+      if (auto *button=dynamic_cast<UiButton*>(z->getElementById(71111+i))) {
+        button->setHidden(!compost);
+        button->setToggledOn(compost && o->price==rate);
+        button->onClick=[this,rate] {
+          auto *b=this->objects->byId(this->shownBuilding);
+          if (b && b->typeName=="compost")
+            b->price=b->price==rate ? Original::economy().zooDooRecycling : rate;
+        };
+      }
+    }
     char p[32];
     std::snprintf(p, sizeof p, "$%.2f", o->price);
     text(4555, p);

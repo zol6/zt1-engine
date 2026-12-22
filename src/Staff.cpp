@@ -3302,10 +3302,13 @@ void Staff::dungRecycled(float x, float y) {
   }
   if (!nearest)
     return;
-  nearest->income += std::max(0.0f, nearest->price);
+  // Only the two compost contracts override the normal recycling rate.
+  const float amount = nearest->price==5000.f || nearest->price==10000.f
+      ? nearest->price : Original::economy().zooDooRecycling;
+  nearest->income += amount;
   nearest->visitorsNow++;
   nearest->visitorsTotal++;
-  this->recycling += Original::economy().zooDooRecycling; // economy.cfg cZooDooRecyclingAmount
+  this->recycling += amount;
 }
 
 bool Staff::guideSpeaking(int id) const {

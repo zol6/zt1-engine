@@ -2100,8 +2100,15 @@ bool SaveGame::save(const std::string &path, World &world, ZooSim &sim, UiGameSc
     o.raw(b.fundingLevel);
     o.raw(b.currentCategory);
     o.raw(b.currentProgram);
-    o.raw(static_cast<uint32_t>(b.categories.size()));
-    for (size_t ci = 0; ci < b.categories.size(); ++ci) {
+    // Keep the original layout for zoos that haven't used optional research.
+    size_t count = b.categories.size();
+    if (count && b.categories.back().nameId == Research::secretsId && !b.enabled.back() &&
+        b.currentCategory != int(count - 1) &&
+        std::none_of(b.categories.back().programs.begin(), b.categories.back().programs.end(),
+                     [](const ResearchProgram &p) { return p.done || p.progress > 0; }))
+      --count;
+    o.raw(static_cast<uint32_t>(count));
+    for (size_t ci = 0; ci < count; ++ci) {
       const ResearchCategory &c = b.categories[ci];
       o.raw(ci >= b.enabled.size() || b.enabled[ci]);
       o.raw(static_cast<uint32_t>(c.programs.size()));
@@ -2457,7 +2464,10 @@ bool SaveGame::load(const std::string &path, World &world, ZooSim &sim, UiGameSc
     // (ours: a zoo saved before a scenario had its own research tree kept
     // the whole game's - its categories don't line up with the tree now, so
     // its research is read past and starts afresh)
-    const bool sameTree = nc == br.categories.size();
+    // Older zoos predate the optional final category. Keep every earlier index.
+    const bool sameTree = nc == br.categories.size() ||
+        (!br.categories.empty() && br.categories.back().nameId == Research::secretsId &&
+         nc == br.categories.size() - 1);
     for (uint32_t c = 0; c < nc && !i.bad; c++) {
       const bool enabled = version >= 12 ? i.raw<bool>() : true;
       if (sameTree && c < br.enabled.size()) br.enabled[c] = enabled;

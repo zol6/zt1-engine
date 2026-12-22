@@ -93,6 +93,8 @@ class Research {
   friend class SaveGame; // (saving and loading a game)
 public:
   static Research &get();
+  static constexpr int secretsId = 59000;
+  void configureSecrets(bool freeform);
 
   // Reads research.cfg and its files once (later calls do nothing)
   void load(ResourceManager *resource_manager, bool force = false);
@@ -154,6 +156,8 @@ public:
         }
       b.fundingLevel = 0;
       b.enabled.assign(b.categories.size(), true);
+      if (!b.categories.empty() && b.categories.back().nameId == secretsId)
+        b.enabled.back() = false;
       this->pick(b);
     }
     this->tickClock = 0;

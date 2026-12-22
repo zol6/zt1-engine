@@ -1709,6 +1709,7 @@ static void worldInputs(SDL_Renderer *renderer, ResourceManager *rm,
         for (ResearchBranch &b : Research::get().branches())
           for (ResearchCategory &c : b.categories)
             for (ResearchProgram &pr : c.programs) {
+              if (c.nameId == Research::secretsId) continue;
               total++;
               // (one costing nothing is complete from the start: zoo.exe
               // 0x59104d, progress 0 >= cost 0)
@@ -4249,6 +4250,7 @@ static void setupGoals(ResourceManager *rm) {
     for (ResearchBranch &b : Research::get().branches())
       for (ResearchCategory &c : b.categories)
         for (ResearchProgram &p : c.programs) {
+          if (c.nameId == Research::secretsId) continue;
           if (!p.done)
             applyResearch(p);
           if (finish) {
@@ -4454,6 +4456,7 @@ static void loadStartResearch(ResourceManager *rm, const std::string &script) {
   if (entries.empty())
     entries = {"research.cfg"};
   Research::get().loadTree(rm, entries);
+  Research::get().configureSecrets(true);
 }
 
 // A map's goals, started as it is
@@ -4501,6 +4504,12 @@ static void startGoals(ResourceManager *rm, const std::string &mapPath, bool res
       RenameCheats::halloweenStart(*g_world, local.tm_mday, local.tm_mon + 1);
     }
     amb.setTypeAvailable = [](int nameId, bool on) {
+      if (!on)
+        for (const auto &branch : Research::get().branches())
+          for (const auto &category : branch.categories)
+            if (category.nameId == Research::secretsId)
+              for (const auto &program : category.programs)
+                if (program.target == nameId && program.done) return;
       if (const CatalogItem *item = ItemCatalog::get().findName(nameId))
         if (ItemCatalog::get().setAvailable(*item, on) && g_hud)
           g_hud->refreshCatalog();
@@ -9285,6 +9294,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
               static_cast<int>(m.escaped));
     capture("save_view");
 #include "AnimalCrateChecks.inl"
+#include "SecretChecks.inl"
 #include "KeeperChecks.inl"
 #include "BlueprintChecks.inl"
 #include "ZooCopyChecks.inl"

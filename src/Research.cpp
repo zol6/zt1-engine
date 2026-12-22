@@ -180,12 +180,51 @@ void Research::build(ResourceManager *rm, const std::vector<std::string> &entrie
   }
 }
 
+// Append to the normal Research branch. Keep stable slots across expansion changes:
+// missing types are never picked and can resume if their files are restored.
+void Research::configureSecrets(bool enabled) {
+  for (auto &b : list) {
+    if (b.nameId != 23050 && b.nameId != 23054)
+      continue;
+    if (!b.categories.empty() && b.categories.back().nameId == secretsId) {
+      if (enabled) return;
+      b.categories.pop_back();
+      b.enabled.pop_back();
+      return;
+    }
+    if (!enabled) return;
+    ResearchCategory c;
+    c.nameId = secretsId;
+    c.name = "Secret Unlocks";
+    c.file = "zt1/secrets";
+    for (int id : {5049, 5046, 5047, 5332, 9111, 7078, 7077, 7079}) {
+      ResearchProgram p;
+      p.nameId = secretsId + 1 + int(c.programs.size());
+      p.file = c.file + "/" + std::to_string(id);
+      p.target = id;
+      p.order = int(c.programs.size());
+      p.cost = id < 6000 ? 200.f : 100.f;
+      if (auto *item = ItemCatalog::get().findName(id)) {
+        p.name = item->name;
+        p.icon = item->icon;
+      }
+      c.programs.push_back(p);
+    }
+    b.categories.push_back(c);
+    b.enabled.push_back(false);
+    return;
+  }
+}
+
 // Whether a program can be researched now: a new animal or object only
 // while the zoo can't buy it yet; a house's exhibit, or training for a kind
 // of staff, once the zoo has that house or staff
 bool Research::canResearch(const ResearchProgram &program) const {
   const CatalogItem *target =
       program.target ? ItemCatalog::get().findName(program.target) : nullptr;
+  if (program.file.rfind("zt1/secrets/", 0) == 0)
+    return target && (program.target == 7077 || program.target == 7078 || program.target == 7079 ||
+                      !ItemCatalog::get().isAvailable(*target));
   bool available = target && target->unlockMonth == 0;
   switch (program.effect) {
   case 0:
@@ -215,7 +254,8 @@ Research::Tick Research::advance(float seconds, const std::function<bool(int bra
       // picks again at once - zoo.exe 0x41f1ba tests the category's +0x34
       // and runs 0x5b09f6 either way, so unchecking the category being
       // researched moves research at the next tick, not at the click)
-      if (!p || b.currentCategory >= (int)b.enabled.size() || !b.enabled[b.currentCategory]) {
+      if (!p || b.currentCategory >= (int)b.enabled.size() || !b.enabled[b.currentCategory] ||
+          (b.categories[b.currentCategory].nameId == secretsId && !canResearch(*p))) {
         this->pick(b);
         continue;
       }

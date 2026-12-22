@@ -47,6 +47,8 @@ UiListBox::UiListBox(IniReader* ini_reader, ResourceManager* resource_manager, s
     this->toggle_select = ini_reader->getInt(name, "toggleselect", 0) == 1;
     this->spacing = std::max(0, ini_reader->getInt(name, "spacing", 0));
     this->minicon_width = ini_reader->getInt(name, "miniconwidth", 0);
+    if (toggle_select && getId() == 4022)
+        minicon_width = std::max(minicon_width, 21); // keep research labels clear of the tick
     this->minicon_height = ini_reader->getInt(name, "miniconheight", 0);
     for (const std::string& c : ini_reader->getList(name, "column"))
         this->columns.push_back(std::atoi(c.c_str()));

@@ -19,7 +19,10 @@
       };
       auto seek=[&](int &x,int &y) {
         for(y=2;y<map.getHeight()-2;++y) for(x=2;x<map.getWidth()-2;++x)
-          if(f.insideZoo(x,y) && tool.place(w,x,y,1e9,false)) return true;
+          if(f.insideZoo(x,y) && tool.place(w,x,y,1e9,false) &&
+             std::none_of(tool.clip.cells.begin(),tool.clip.cells.end(),[&](const auto &c){
+               return map.isPath(c.x+tool.ox,c.y+tool.oy);
+             })) return true;
         return false;
       };
       auto verify=[&](std::string name,bool wantPen) {
@@ -62,7 +65,10 @@
           for(auto &p:tool.clip.walls) if(p.gate) check(f.at(tool.target(p))->gate,name+" gate");
           if(e) log<<"created "<<e->name<<std::endl;
         }
-        check(!tool.place(w,x,y,1e9,true),name+" collision");
+        if(tool.clip.things.empty() && tool.clip.walls.empty() &&
+           std::all_of(tool.clip.cells.begin(),tool.clip.cells.end(),[](const auto &c){return !c.path.empty();}))
+          check(tool.place(w,x,y,0,true) && tool.cost==0,name+" identical overlap free");
+        else check(!tool.place(w,x,y,1e9,true),name+" collision");
         auto money=w.undo();
         bool restored=money.construction==paid && objs.size()==count && f.pieces().size()==walls;
         for(size_t i=0;i<before.size();i++) {
@@ -134,6 +140,36 @@
       for(int y=1;y<map.getHeight() && !path;++y) for(int x=1;x<map.getWidth() && !path;++x)
         if(map.isPath(x,y) && tool.capture(w,x,y,x,y,-1,-1,true)) path=verify("path",false);
       check(path,"path copied "+tool.reason);
+      if(path) {
+        const auto one=tool.clip;
+        auto second=one.cells.front();
+        second.x=1;
+        tool.clip.width=2;
+        tool.clip.cells.push_back(second);
+        int x,y;
+        bool site=seek(x,y);
+        check(site,"overlap site");
+        if(site) {
+          map.setPath(x-1,y,second.path);
+          tool.clip.land=true;
+          tool.clip.base=second.tile.height;
+          const auto before=*map.getTile(x,y);
+          const bool preview=tool.place(w,x,y,1e9,false);
+          const int price=tool.cost;
+          check(preview && !map.isPath(x,y) && price>=second.price,"partial overlap preview");
+          check(tool.place(w,x,y,price,true) && tool.cost==price && w.pathTypeAt(x,y)==second.path,"partial overlap paste");
+          auto refund=w.undo();
+          check(refund.construction==price && w.pathTypeAt(x-1,y)==second.path && !map.isPath(x,y) &&
+                map.getTile(x,y)->height==before.height && map.getTile(x,y)->terrainType==before.terrainType,"partial overlap undo");
+          tool.clip=one;
+          std::string other=second.path=="path"?"dirtpath":"path";
+          map.setPath(x-1,y,other);
+          check(tool.place(w,x-1,y,1e9,true) && tool.cost==second.price &&
+                w.pathTypeAt(x-1,y)==second.path,"replace path");
+          check(w.undo().construction==second.price && w.pathTypeAt(x-1,y)==other,"replace path undo");
+          map.setPath(x-1,y,"");
+        }
+      }
       bool bench=false,building=false;
       for(int i=0;i<int(objs.size());i++) {
         const auto name=objs[i].typeName;

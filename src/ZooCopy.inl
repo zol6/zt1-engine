@@ -194,13 +194,14 @@ struct ZooCopy {
     if(!at || clip.empty()) return fail("Outside the map");
     if(clip.land) dz=at->height-clip.base;
     struct Stage {
-      std::vector<std::pair<MapTile*,MapTile>> old;
+      struct Ground { MapTile *tile; MapTile before; int x,y; };
+      std::vector<Ground> old;
       Fences &f;
       int preview;
       World &w;
       int message;
       ~Stage() {
-        for(auto &[p,t]:old) *p=t;
+        for(auto &g:old) *g.tile=g.before;
         f.previewType=preview;
         w.fitMessage=message;
       }
@@ -218,6 +219,17 @@ struct ZooCopy {
       if(!t || f.tileFit(x,y,map,true)!=Fences::Fit::Ok ||
          (x==w.zooReader.getEntranceX() && y==w.zooReader.getEntranceY()))
         return fail("Outside zoo or protected tile");
+      // Join paths on the existing grade. Keep the terrain, furniture
+      // and pedestrians on shared tiles out of the land-edit footprint.
+      if(map.isPath(x,y) && !c.path.empty() && !clip.exhibit &&
+         !w.walkways.at(x,y) && f.exhibitAt(x,y)<0) {
+        const auto old=w.pathTypeAt(x,y);
+        if(old==c.path) continue;
+        if(old.empty() || w.index.blocked(x,y) || !map.pathShapeOk(x,y) || w.terrain.isWater(x,y))
+          return fail("Cannot replace this path");
+        cost+=c.price;
+        continue;
+      }
       if(map.isPath(x,y) || w.walkways.at(x,y) || f.exhibitAt(x,y)>=0 || w.index.blocked(x,y))
         return fail("Destination occupied");
       if(clip.land) {
@@ -234,7 +246,7 @@ struct ZooCopy {
         }
         next.height=next.cornerHeight[0];
         cost+=groundCost(*t,next);
-        stage.old.emplace_back(t,*t);
+        stage.old.push_back({t,*t,x,y});
         *t=next;
       }
       if(!c.path.empty()) {
@@ -296,10 +308,9 @@ struct ZooCopy {
       }
       for(auto &u:group) if(u.kind==Step::Kind::Fence) f.remove(u.edge,map,false);
     };
-    for(size_t i=0;i<stage.old.size();++i) {
-      const auto &[tile,before]=stage.old[i];
+    for(const auto &[tile,before,x,y]:stage.old) {
       Step u{Step::Kind::Ground};
-      u.previous=before;u.x=ox+clip.cells[i].x;u.y=oy+clip.cells[i].y;
+      u.previous=before;u.x=x;u.y=y;
       u.money=float(groundCost(before,*tile));
       group.push_back(std::move(u));
     }
@@ -332,9 +343,12 @@ struct ZooCopy {
     for(const auto &c:clip.cells) if(!c.path.empty()) {
       Step u{Step::Kind::Path};
       u.x=ox+c.x; u.y=oy+c.y; u.money=float(c.price);
+      u.pathType=w.pathTypeAt(u.x,u.y);
+      if(u.pathType==c.path) continue;
       map.setPath(u.x,u.y,c.path);
       group.push_back(std::move(u));
     }
+    if(group.empty()) return true; // An identical paste preserves the last undo.
     w.reindex();
     if(!clip.walls.empty()) {
       auto made=f.updateExhibits(map,w.date.day,w.date.month,w.date.year);

@@ -4,7 +4,7 @@ if(std::getenv("ZT_RATING_CHECKS")) {
   std::set<std::pair<int,int>> seen;
   for(const auto &m:a.members()) {
     const auto &t=a.types()[m.type];
-    if((t.nameId!=5031 && t.nameId!=5034) || !seen.emplace(m.type,m.exhibit).second) continue;
+    if((t.nameId!=5031 && t.nameId!=5034 && t.nameId!=5037 && t.nameId!=5041) || !seen.emplace(m.type,m.exhibit).second) continue;
     int score=a.suitability(m.id,world->getMap(),world->getFences());
     auto *r=a.habitatRating(m);
     out<<m.name<<" "<<t.key<<" pen "<<m.exhibit<<" "<<score<<std::endl;
@@ -29,6 +29,7 @@ if(std::getenv("ZT_RATING_CHECKS")) {
     capture(("detail"+std::to_string(t.nameId)).c_str());
     for(int j=0;j<7;j++) send(InputEvent::SCROLL_DOWN,80,140);
     capture(("liked"+std::to_string(t.nameId)).c_str());
+    if (!t.needShelter) continue;
     for(int id:{7033,9222,8115}) {
       auto *item=ItemCatalog::get().findName(id);
       if(!item) continue;

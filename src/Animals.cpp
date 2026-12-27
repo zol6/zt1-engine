@@ -4756,13 +4756,6 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
     r.objects = std::min(objectSum / (100.0f * std::max(1.0f, ev.tiles * 0.025f)), 100.0f);
     if (r.objects < 0)
       r.objects *= 50;
-    // A liked shelter serving the group has value independent of plot
-    // area. At most 15/100 of Objects (3 final points), proportional to
-    // coverage. Taper at either end and retain all negative scores.
-    if (r.objects > 0 && housed[kind] > 0) {
-      const float coverage = float(housed[kind]) / population.at(kind);
-      r.objects += coverage * std::min({15.f, r.objects, (100.f-r.objects)*.5f});
-    }
     // Trees, rocks, hills
     r.foliage = foliageTiles * 100.0f / N;
     r.rockShare = rockSlots * 100.0f / (4 * N);
@@ -4770,6 +4763,19 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
     r.trees = std::min(100 - 8 * std::clamp(std::fabs(r.foliage - t.treePref), 0.0f, 50.0f), 100.0f);
     r.rocks = std::min(100 - 6 * std::clamp(std::fabs(r.rockShare - t.rockPref), 0.0f, 50.0f), 100.0f);
     r.elevation = std::min(100 - std::clamp(std::fabs(r.hills - t.elevationPref), 0.0f, 50.0f), 100.0f);
+    // One credit in Objects, worth up to three final points. For species
+    // living outdoors use the four natural components (60 points total),
+    // scaling from zero at 30 to full credit at 50. Never stack both.
+    if (!ex->tank && r.objects > 0) {
+      float credit = 0;
+      if (!t.needShelter) {
+        const float habitat = .3f*r.terrain + .1f*(r.trees+r.rocks+r.elevation);
+        credit = std::clamp((habitat-30.f)/20.f, 0.f, 1.f);
+      } else if (housed[kind] > 0) {
+        credit = float(housed[kind]) / population.at(kind);
+      }
+      r.objects += credit * std::min({15.f, r.objects, (100.f-r.objects)*.5f});
+    }
     // Shelters and toys
     r.noShelter = noShelter[kind];
     r.noToy = noToy[kind];

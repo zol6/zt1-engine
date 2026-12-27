@@ -1796,6 +1796,11 @@ bool Staff::findWork(Member &m, const WorldMap &map, Fences &fences) {
     Member *h = w.holder >= 0 ? this->member(w.holder) : nullptr;
     const long long dist = tileDist(mx, my, w.x, w.y);
     if (h) {
+      // Straight-line distance ignores the detour to the gate. Keep the
+      // worker already on the way instead of restarting that detour.
+      if (w.job == Job::Fence && h->job == Job::Fence && h->workEntry == w.id &&
+          fences.exhibitAt(w.x, w.y) >= 0)
+        continue;
       // (ours: a holder already at its work isn't taken from - its distance
       // is the least there can be)
       if (h->job == w.job && h->pathAt >= h->path.size())
@@ -1926,12 +1931,25 @@ bool Staff::findWork(Member &m, const WorldMap &map, Fences &fences) {
       continue;
     }
     // A fence: stand at the tile's side nearest the piece
-    float ex = s.ex + 0.5f, ey = s.ey + 0.5f;
-    float fx = s.edge.alongX ? s.edge.x + 0.5f : static_cast<float>(s.edge.x);
-    float fy = s.edge.alongX ? static_cast<float>(s.edge.y) : s.edge.y + 0.5f;
-    ex += (fx - ex) * 0.5f;
-    ey += (fy - ey) * 0.5f;
-    if (findPath(m, s.ex, s.ey, map, fences, ex, ey)) {
+    // A shared fence may only be reachable through an exhibit gate.
+    // Grant access just for planning this route, never through the wall.
+    const float fx = s.edge.x + (s.edge.alongX ? 0.5f : 0.f);
+    const float fy = s.edge.y + (s.edge.alongX ? 0.f : 0.5f);
+    auto reachFence = [&](int x, int y) {
+      const int access = fences.exhibitAt(x, y);
+      const auto *exhibit = fences.exhibit(access);
+      if (!fences.insideZoo(x, y) || (exhibit && exhibit->tank) ||
+          !walkable(x, y, map, fences, access))
+        return false;
+      const int previous = m.access;
+      m.access = access;
+      const bool found = findPath(m, x, y, map, fences, (x + .5f + fx) * .5f, (y + .5f + fy) * .5f);
+      m.access = previous;
+      return found;
+    };
+    const int ax = s.edge.x - (!s.edge.alongX && s.ex == s.edge.x);
+    const int ay = s.edge.y - (s.edge.alongX && s.ey == s.edge.y);
+    if (reachFence(s.ex, s.ey) || reachFence(ax, ay)) {
       if (s.flagged)
         ZT_STEP("0x439cd0", "A worn fence's own side: before any other work", {"distance", std::sqrt(static_cast<float>(s.dist))});
       takeOver(s);

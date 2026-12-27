@@ -4647,8 +4647,10 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
   }
   std::map<int, float> extraObjects;
   std::map<int, int> noShelter, noToy;
+  std::map<int, int> housed, population;
   for (const Member *m : here) {
     const Type &t = this->typeList[m->type];
+    ++population[m->type];
     for (int pass = 0; pass < 2; pass++) {
       bool needs = pass == 0 ? t.needShelter : t.needToys;
       std::vector<int> &room = pass == 0 ? shelterRoom : toyRoom;
@@ -4658,6 +4660,19 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
         int v = value(t, *b.info);
         extraObjects[m->type] += std::trunc(v * 100.0f / b.area);
         if (v >= 0 && needs && room[i] > 0) {
+          // Count assigned places, not buildings. A neutral object that
+          // cannot actually seat this species does not earn furnishing credit.
+          if (pass == 0 && !ex->tank && v > 0) {
+            const char ageSex = m->baby ? 'y' : m->female ? 'f' : 'm';
+            for (const auto &slot : b.info->slots) {
+              if (slot.isReturn || slot.capacity <= 0 || slot.entrances.empty() ||
+                  slot.filter.find(ageSex) != std::string::npos) continue;
+              if (!slot.ids.empty() && std::find(slot.ids.begin(), slot.ids.end(), t.nameId) == slot.ids.end())
+                continue;
+              ++housed[m->type];
+              break;
+            }
+          }
           room[i]--;
           claimed = true;
           break;
@@ -4741,6 +4756,13 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
     r.objects = std::min(objectSum / (100.0f * std::max(1.0f, ev.tiles * 0.025f)), 100.0f);
     if (r.objects < 0)
       r.objects *= 50;
+    // A liked shelter serving the group has value independent of plot
+    // area. At most 15/100 of Objects (3 final points), proportional to
+    // coverage. Taper at either end and retain all negative scores.
+    if (r.objects > 0 && housed[kind] > 0) {
+      const float coverage = float(housed[kind]) / population.at(kind);
+      r.objects += coverage * std::min({15.f, r.objects, (100.f-r.objects)*.5f});
+    }
     // Trees, rocks, hills
     r.foliage = foliageTiles * 100.0f / N;
     r.rockShare = rockSlots * 100.0f / (4 * N);

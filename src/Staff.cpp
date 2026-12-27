@@ -466,7 +466,22 @@ void Staff::noticeWork(const WorldMap &map, const Fences &fences) {
     const auto [tx, ty] = fenceWorkTile(e, kv.second, map, fences);
     const bool electric = kv.second.type >= 0 && kv.second.type < static_cast<int>(fences.types().size()) &&
                           fences.types()[static_cast<size_t>(kv.second.type)].electrified;
-    postWork(Job::Fence, tx, ty, -1, e, state == 2 || electric);
+    // Keep a single reservation across load and worn -> broken transitions.
+    auto existing = std::find_if(work.begin(), work.end(), [&](const WorkEntry &w) {
+      return w.job == Job::Fence && w.edge == e;
+    });
+    if (existing != work.end()) {
+      existing->flagged = state == 2 || electric;
+    } else {
+      postWork(Job::Fence, tx, ty, -1, e, state == 2 || electric);
+      auto &entry = (state == 2 || electric) ? work.front() : work.back();
+      for (auto &worker : list)
+        if (worker.job == Job::Fence && worker.jobEdge == e && worker.workEntry < 0) {
+          worker.workEntry = entry.id;
+          entry.holder = worker.id;
+          break;
+        }
+    }
     before = state;
   }
   // Filters: decayed (10035), broken (10036, flagged)
@@ -1949,7 +1964,29 @@ bool Staff::findWork(Member &m, const WorldMap &map, Fences &fences) {
     };
     const int ax = s.edge.x - (!s.edge.alongX && s.ex == s.edge.x);
     const int ay = s.edge.y - (s.edge.alongX && s.ey == s.edge.y);
-    if (reachFence(s.ex, s.ey) || reachFence(ax, ay)) {
+    const int here = fences.exhibitAt(mx, my);
+    const bool otherFirst = here >= 0 && here == fences.exhibitAt(ax, ay);
+    if (otherFirst ? (reachFence(ax, ay) || reachFence(s.ex, s.ey))
+                   : (reachFence(s.ex, s.ey) || reachFence(ax, ay))) {
+      // A closer tile can mean a much longer walk around an enclosure.
+      // Only transfer a repair if the new route saves at least two tiles.
+      auto remaining = [](const Member &worker) {
+        float x = worker.x, y = worker.y, distance = 0;
+        for (size_t i = worker.pathAt; i < worker.path.size(); ++i) {
+          auto [px, py] = worker.path[i];
+          distance += std::hypot(px - x, py - y);
+          x = px;
+          y = py;
+        }
+        return distance;
+      };
+      if (s.holder && remaining(m) + 2.f >= remaining(*s.holder)) {
+        m.path.clear();
+        m.pathLayers.clear();
+        m.routeTiles.clear();
+        m.pathAt = 0;
+        continue;
+      }
       if (s.flagged)
         ZT_STEP("0x439cd0", "A worn fence's own side: before any other work", {"distance", std::sqrt(static_cast<float>(s.dist))});
       takeOver(s);
@@ -4408,6 +4445,19 @@ void Staff::update(float seconds, const WorldMap &map, Fences &fences) {
     // checkArrived, zoo.exe 0x52cef4, each tick: no trash left at its
     // target - 0x4a2408 "objectsothertrash"); dung the same way
     // (keeperDoneZoodoo 0x4a25df: no "objectsotherpoo" there, the job ends)
+    // A trained colleague may already have fixed this adjacent section.
+    if (m.job == Job::Fence && m.pathAt < m.path.size() && !fences.worn(m.jobEdge)) {
+      finishEntry(m);
+      m.job = Job::None;
+      m.path.clear();
+      m.pathLayers.clear();
+      m.routeTiles.clear();
+      m.pathAt = 0;
+      m.anim = "idle";
+      m.animTime = m.workCheck = m.idleLeft = 0;
+      m.dutyId = kMaintMonitoring;
+      m.dutyArg.clear();
+    }
     if (m.pathAt < m.path.size() && (m.job == Job::Litter || m.job == Job::Dung) && this->items &&
         !this->items->item(m.jobItem)) {
       ZT_STEP(m.job == Job::Litter ? "0x52cef4" : "0x4a25df",

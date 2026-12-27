@@ -990,6 +990,11 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
   if (!this->objects)
     return false;
   const auto &objs = this->objects->objects();
+  // Food, drink and toilet trips compete for the same service capacity.
+  // Keep explicit destinations (e.g. a guest put down by a shop) unchanged.
+  const bool service = only < 0 && (need=="bathroom" || need=="food" || need=="drink");
+  struct Door { int building,x,y; float wait,lower; };
+  std::vector<Door> candidates;
   int best = -1, bx = -1, by = -1, fullAt = -1, bestSlot = -1;
   float bestD = 1e9f, fullD = 1e9f;
   bool full = false;
@@ -1026,9 +1031,12 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
     // set off for one stand, room looked at again at its door. measured:
     // the Lab's Play original, a test zoo's hot dog stand with four hungry
     // guests walking to it read +0x18c 0, 11-22)
-    int users = 0;
-    for (const Guest &o2 : this->list)
-      users += o2.building == static_cast<int>(i) && o2.state == State::Using ? 1 : 0;
+    int users = 0, approaching = 0;
+    for (const Guest &o2 : this->list) {
+      if (o2.building != static_cast<int>(i) || &o2 == &g) continue;
+      users += o2.state == State::Using;
+      approaching += o2.state == State::Walking && !o2.leaving && o2.pathAt < o2.path.size();
+    }
     if (users >= b.capacity && only < 0) {
       full = true;
       if (d < fullD)
@@ -1119,6 +1127,18 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
         for (int x = x0; x <= x1; x++)
           doors.push_back({x, y});
     }
+    if (service) {
+      // Estimate waiting in tiles. Incoming guests affect the choice but
+      // don't occupy seats or prevent a closer visitor from entering.
+      const float load = float(users + approaching) / std::max(1,b.capacity);
+      const float wait = std::min(40.f, load * std::clamp(b.timeInside,4.f,10.f));
+      for (const auto &[x,y] : doors) if (walkable(x,y)) {
+        const float dx=std::max(0.f,std::abs(g.x-x-.5f)-.5f);
+        const float dy=std::max(0.f,std::abs(g.y-y-.5f)-.5f);
+        candidates.push_back({int(i),x,y,wait,wait+std::hypot(dx,dy)});
+      }
+      continue;
+    }
     for (const auto &[x, y] : doors)
       if (walkable(x, y) && d < bestD) {
         bestD = d;
@@ -1127,6 +1147,29 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
         by = y;
         bestSlot = -1;
       }
+  }
+  bool routed=false;
+  if (!candidates.empty()) {
+    // Test the cheapest possible doors first. Stop once even a straight
+    // line cannot beat the best actual route, including bench detours.
+    std::sort(candidates.begin(),candidates.end(),[](const Door &a,const Door &b){return a.lower<b.lower;});
+    Guest trial=g;
+    for (const auto &door:candidates) {
+      if (door.lower>=bestD) break;
+      if (!walkTo(trial,door.x,door.y,typeList[g.type].speed)) continue;
+      float length=door.wait, x=g.x, y=g.y;
+      for (auto [u,v]:trial.path) {
+        length+=std::hypot(u-x,v-y);
+        x=u; y=v;
+      }
+      if (length>=bestD) continue;
+      bestD=length; best=door.building; bx=door.x; by=door.y; bestSlot=-1;
+      g.path.swap(trial.path);
+      g.pathAt=0; g.speed=trial.speed; g.anim=trial.anim;
+      g.animTime=0; g.reverse=false;
+      routed=true;
+    }
+    if(best<0) { this->seekNoRoute=true; return false; }
   }
   ZT_STEP("", "Looks for a building for a need", {"need", need}, {"search radius", radius},
           {"found", best >= 0 ? "yes" : full ? "all full" : "none in reach"}, {"distance", best >= 0 ? bestD : 0.0f});
@@ -1161,7 +1204,7 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
   }
   // (Task67_GoToBuilding::whileGoing 0x42a0ab: a route to the entrance
   // point, cNonPathCost its cost off the paths; none, the task over)
-  if (!walkTo(g, bx, by, this->typeList[g.type].speed)) {
+  if (!routed && !walkTo(g, bx, by, this->typeList[g.type].speed)) {
     ZT_STEP("0x42a0ab", "No route to the building's door: the task over", {"door x", bx}, {"door y", by},
             {"from x", g.x}, {"from y", g.y});
     this->seekNoRoute = true;
@@ -4154,6 +4197,10 @@ void Guests::tick(Guest &g) {
     // cHungerThreshold mostly on their way to the hot dog stand's door,
     // +0x244, its user count +0x18c 0 meanwhile). ours: one already off
     // for this same need keeps its way rather than starting it again)
+    // Finish the trip instead of alternating between an urgent toilet,
+    // a food stand and a drink stand on successive need checks.
+    if (g.state==State::Walking && g.building>=0 && g.pathAt<g.path.size() &&
+        (g.need=="bathroom" || g.need=="food" || g.need=="drink")) return;
     if (value >= threshold && g.state != State::Using && !goingFor && !g.leaving && g.state != State::Fleeing &&
         !g.puking && g.eatStep == -1 && g.state != State::Water) {
       think(g, wantThought);

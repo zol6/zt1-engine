@@ -9297,6 +9297,7 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
 #include "RatingChecks.inl"
 #include "ShelterChecks.inl"
 #include "CompostChecks.inl"
+#include "ServiceChecks.inl"
 #include "BenchChecks.inl"
 #include "RockCaveChecks.inl"
 #include "SecretChecks.inl"

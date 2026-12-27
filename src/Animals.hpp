@@ -680,6 +680,14 @@ public:
   // rated again (-1: every exhibit)
   void markDirty(int exhibit = -1);
   // Exhibit Suitability, 0-100, as the panel shows it
+  // Read immediately after suitability() so the panel uses the same
+  // evaluation as the status bar, including while paused after loading.
+  const Rating *habitatRating(const Member &m) const {
+    auto ev=evaluations.find(m.exhibit);
+    if (m.escaped || m.exhibit<0 || ev==evaluations.end()) return nullptr;
+    auto it=ev->second.kinds.find(m.type);
+    return it==ev->second.kinds.end() ? nullptr : &it->second;
+  }
   int suitability(int id, const WorldMap &map, const Fences &fences);
   // An exhibit's suitability (zoo.exe hab+0xe8): its animals' average, as
   // last worked out (0 when it hasn't been)

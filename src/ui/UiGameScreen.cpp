@@ -3378,6 +3378,20 @@ void UiGameScreen::draw(SDL_Renderer *renderer, SDL_Rect *layout_rect) {
   }
   this->drawStaffPortrait(renderer);
   this->drawAnimalPortrait(renderer);
+  if(animals && isPanelOpen(6) && RenderSettings::drawsUiArt()) {
+    const SDL_Point mouse{mouseX,mouseY};
+    const SDL_Color dark{47,54,27,255},cream{251,242,188,255};
+    auto fill=[&](SDL_Rect r,SDL_Color c) {
+      SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,255);
+      ZT_RenderFillRect(renderer,&r);
+    };
+    drawRoundHudButton(ratingTab,familyOpen && ratingOpen,SDL_PointInRect(&mouse,&ratingTab),false,fill);
+    for(int i=0;i<3;i++) {
+      int h=5+3*i;
+      fill({ratingTab.x+6+4*i,ratingTab.y+18-h,3,h},dark);
+      fill({ratingTab.x+6+4*i,ratingTab.y+18-h,2,h-1},i==2?SDL_Color{87,172,49,255}:cream);
+    }
+  }
   // Paint this badge above the circular portrait, which also handles tracking.
   if(Features::manualCrates && animals && isPanelOpen(6) && RenderSettings::drawsUiArt()) {
     if(const auto *m=animals->member(shownAnimal)) {
@@ -3431,6 +3445,7 @@ std::string UiGameScreen::tooltipText() const {
   SDL_Point p = {this->mouseX, this->mouseY};
   if (Features::manualCrates && isPanelOpen(6) && SDL_PointInRect(&p,&crateButton))
     return "Move to a 1x1 crate. Click a clear tile. Right-click cancels. Use the hand to release.";
+  if (isPanelOpen(6) && SDL_PointInRect(&p,&ratingTab)) return "Exhibit suitability - scroll for details";
   if (Features::familyTree && isPanelOpen(6) && SDL_PointInRect(&p, &familyTab))
     return "Family Tree";
   bool speedCovered = false;
@@ -6601,13 +6616,14 @@ void UiGameScreen::openFamily() {
     if (auto *b = dynamic_cast<UiButton *>(animalPanel->getElementById(id)))
       b->setToggledOn(false);
   animalPanel->syncTabs();
+  ratingOpen=false;
   familyOpen = true;
   familyTop = 0;
   familyLinks.clear();
 }
 
 void UiGameScreen::familyInput(std::vector<Input> &inputs) {
-  if ((!Features::familyTree && !Features::manualCrates) || !animalPanel || !animals || !isPanelOpen(6))
+  if (!animalPanel || !animals || !isPanelOpen(6))
     return;
   for (auto &in : inputs) {
     if (in.type != InputType::POSITIONED || dragId >= 0)
@@ -6623,14 +6639,13 @@ void UiGameScreen::familyInput(std::vector<Input> &inputs) {
       in.type=InputType::NONE; in.event=InputEvent::NONE;
       continue;
     }
-    if(!Features::familyTree) continue;
-    const bool tab = SDL_PointInRect(&in.position, &familyTab);
+    const bool rating=SDL_PointInRect(&in.position,&ratingTab);
+    const bool tab=rating || (Features::familyTree && SDL_PointInRect(&in.position,&familyTab));
     if (!tab && !(familyOpen && SDL_PointInRect(&in.position, &familyBody)))
       continue;
     int target = -1;
     if (in.event == InputEvent::LEFT_CLICK) {
-      if (tab)
-        openFamily();
+      if (tab) { openFamily(); ratingOpen=rating; }
       else
         for (auto &[rect, id] : familyLinks)
           if (SDL_PointInRect(&in.position, &rect)) {
@@ -6658,7 +6673,7 @@ void UiGameScreen::familyInput(std::vector<Input> &inputs) {
 
 void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
   const auto *m = animals ? animals->member(shownAnimal) : nullptr;
-  if (!m || (!Features::familyTree && !Features::manualCrates))
+  if (!m)
     return;
   const SDL_Point mouse{mouseX, mouseY};
   const SDL_Color dark{47, 54, 27, 255}, edge{103, 91, 48, 255}, cream{251, 242, 188, 255};
@@ -6680,6 +6695,92 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
     ZT_RenderCopy(renderer, tex, nullptr, &dest);
   };
   crateButton={panel.x+40,panel.y+51,26,26};
+  ratingTab={panel.x+14,panel.y+52,24,24};
+
+  if (Features::familyTree) {
+    familyTab={panel.x+196,panel.y+190,22,22};
+    const int tx=familyTab.x+11, ty=familyTab.y+11;
+    drawRoundHudButton(familyTab,familyOpen && !ratingOpen,SDL_PointInRect(&mouse,&familyTab),false,fill);
+    fill({tx-4,ty-3,1,4},dark); fill({tx+4,ty-3,1,4},dark);
+    fill({tx-4,ty,9,1},dark); fill({tx,ty,1,4},dark);
+    for(auto [x,y]:{std::pair{-4,-4},{4,-4},{0,4}}) {
+      fill({tx+x-2,ty+y-2,5,5},dark);
+      fill({tx+x-1,ty+y-1,3,3},y>0?cream:SDL_Color{99,171,67,255});
+    }
+  }
+  if (familyOpen && ratingOpen) {
+    familyLinks.clear();
+    familyBody={panel.x+18,panel.y+85,176,121};
+    int x=familyBody.x,y=familyBody.y;
+    fill(familyBody,edge);
+    fill({x+1,y+1,174,119},cream);
+    fill({x+2,y+2,172,18},dark);
+    int score=animalSuitability ? animalSuitability(m->id) : 0;
+    auto *r=animals->habitatRating(*m);
+    label({x+6,y+2,164,18},r?"Suitability   "+std::to_string(score)+" / 100":"No exhibit",cream);
+    if (!r) { familyTop=familyMax=0; return; }
+    const auto &t=animals->types()[m->type];
+    struct Line { std::string name,value; float loss; };
+    std::vector<Line> lines;
+    auto num=[](float v) { char s[32]; std::snprintf(s,sizeof s,"%.1f",v); return std::string(s); };
+    auto part=[&](std::string name,float value,int weight) {
+      float points=value*weight*.01f;
+      lines.push_back({name,num(points)+" / "+std::to_string(weight),weight-points});
+    };
+    if (r->tank) {
+      part("Depth",r->depth,15); part("Cleanliness",r->clean,15); part("Salinity",r->salinity,10);
+      if (r->noLand) lines.push_back({"Missing land","-50",50});
+    } else part("Terrain",r->terrain,30);
+    part("Objects",r->objects,r->tank?10:20);
+    part("Foliage",r->trees,10); part("Rocks",r->rocks,10);
+    part("Elevation",r->elevation,10); part("Shelters",r->shelters,10); part("Toys",r->toys,10);
+    std::stable_sort(lines.begin(),lines.end(),[](auto &a,auto &b){return a.loss>b.loss;});
+    auto detail=[&](std::string name,std::string val=""){lines.push_back({name,val,-1});};
+    if (!r->tank) {
+      detail("Actual / target","%");
+      auto ratio=[&](float v,int target){return num(v)+" / "+std::to_string(target);};
+      for(int k=0;k<18;k++) if(r->count[k] || t.compatTerrain[k]>0) {
+        std::string name="Terrain "+std::to_string(k);
+        for(const auto &tile:terraform.terrains) if(tile.type==k && !tile.name.empty()) name=tile.name;
+        detail(name,t.compatTerrain[k]<0?"Avoid":ratio(r->pct[k],t.compatTerrain[k]));
+      }
+      detail("Foliage",ratio(r->foliage,t.treePref));
+      detail("Rocks",ratio(r->rockShare,t.rockPref));
+      detail("Elevation",ratio(r->hills,t.elevationPref));
+    }
+    if(r->shelters<100) detail(r->noShelter?"No shelter":"Unused shelters",std::to_string(r->noShelter?r->noShelter:r->unusedShelters));
+    if(r->toys<100) detail(r->noToy?"No toy":"Unused toys",std::to_string(r->noToy?r->noToy:r->unusedToys));
+    for(auto [id,v]:r->dislikes) detail(resource_manager->getString(id),"Disliked");
+    if (r->objects<100) {
+      auto value=[&](int id){auto it=t.suitable.find(id);return it==t.suitable.end()?0:it->second;};
+      std::vector<std::pair<int,std::string>> liked;
+      for(const auto &o:ItemCatalog::get().all()) {
+        if(!o.members.count("foliage") && !o.members.count("rocks")) continue;
+        int v=value(o.habitatId)+value(o.nameId);
+        if(v>0 && ItemCatalog::get().isAvailable(o)) liked.emplace_back(-v,o.name);
+      }
+      std::sort(liked.begin(),liked.end());
+      for(int i=0;i<std::min(3,int(liked.size()));i++) detail(liked[i].second,"Liked");
+    }
+    familyMax=std::max(0,int(lines.size())-7);
+    familyTop=std::clamp(familyTop,0,familyMax);
+    for(int i=0;i<7 && familyTop+i<int(lines.size());i++) {
+      auto &line=lines[familyTop+i];
+      int top=y+21+i*14;
+      if(i%2) fill({x+2,top,155,14},{240,225,164,255});
+      auto color=line.loss>=1?SDL_Color{157,51,24,255}:dark;
+      label({x+5,top,89,14},line.name,color);
+      label({x+96,top,60,14},line.value,color);
+    }
+    if(familyMax) for(int dir:{0,1}) {
+      SDL_Rect arrow{x+158,y+21+dir*81,16,16};
+      familyLinks.emplace_back(arrow,-2-dir);
+      fill(arrow,edge);
+      for(int j=0;j<5;j++) fill({arrow.x+7-j,arrow.y+(dir?10-j:5+j),1+2*j,1},cream);
+      fill({x+164,y+39+familyTop*51/familyMax,4,11},edge);
+    }
+    return;
+  }
   if(!Features::familyTree) return;
   // Keep the editable name untouched. Longer names have their own age
   // readout in the family tab and in the map tooltip.
@@ -6689,17 +6790,6 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
       resource_manager->getTextSize(name,&w,&h);
       if(w<70) label({panel.x+150,panel.y+27,61,15},"Age: "+Animals::ageText(*m),cream);
     }
-  }
-  familyTab = {panel.x+196, panel.y+190, 22, 22};
-  drawRoundHudButton(familyTab, familyOpen, SDL_PointInRect(&mouse,&familyTab), false, fill);
-  const int tx=familyTab.x+11, ty=familyTab.y+11;
-  fill({tx-4,ty-3,1,4},dark);
-  fill({tx+4,ty-3,1,4},dark);
-  fill({tx-4,ty,9,1},dark);
-  fill({tx,ty,1,4},dark);
-  for (auto [x,y] : {std::pair{-4,-4}, {4,-4}, {0,4}}) {
-    fill({tx+x-2,ty+y-2,5,5},dark);
-    fill({tx+x-1,ty+y-1,3,3},y>0?cream:SDL_Color{99,171,67,255});
   }
   if (!familyOpen) return;
 
@@ -6804,6 +6894,7 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
 }
 
 void UiGameScreen::showAnimal(int id) {
+  ratingOpen=false;
   familyOpen = false;
   if (!this->animalPanel || !this->animals || !this->animals->member(id))
     return;
@@ -6847,7 +6938,7 @@ int UiGameScreen::animalBarBand(int elementId) const {
 
 void UiGameScreen::refreshAnimal() {
   if (familyOpen && animalPanel) {
-    if (!Features::familyTree || !isPanelOpen(6)) {
+    if ((!Features::familyTree && !ratingOpen) || !isPanelOpen(6)) {
       familyOpen = false;
       if (auto *b = dynamic_cast<UiButton *>(animalPanel->getElementById(3162))) b->choose();
       animalPanel->syncTabs();

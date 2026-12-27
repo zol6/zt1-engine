@@ -716,6 +716,8 @@ private:
   UiLayout *animalPanel = nullptr;
   int shownAnimal = -1;
   // addition: the fourth animal tab keeps only transient view state.
+  bool ratingOpen = false;
+  SDL_Rect ratingTab{};
   bool familyOpen = false;
   bool memorialOpen = false;
   int memorialTop = 0, memorialMax = 0;

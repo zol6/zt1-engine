@@ -781,7 +781,15 @@ private:
   std::vector<int> listedExhibits;
   std::vector<std::string> listedIcons; // each one's mini icon
   // The shown exhibit's Animals and Thoughts tabs, as listed
-  std::vector<int> listedExhibitAnimals;
+  struct ExhibitRow {
+    enum Kind { Animal, Heading, Worker } kind;
+    int id;
+    std::string name, icon;
+    bool operator==(const ExhibitRow &other) const {
+      return kind == other.kind && id == other.id && name == other.name && icon == other.icon;
+    }
+  };
+  std::vector<ExhibitRow> exhibitRows;
   UiLayout *animalListPanel = nullptr, *guestListPanel = nullptr;
   // The Message List's messages, newest first, and how many are listed
   struct LoggedMessage {
@@ -805,7 +813,7 @@ private:
   int animalFilter = 0, guestFilter = 0;
   std::vector<int> listedAnimals, listedGuests;
   int litAnimal = -1, litGuest = -1;
-  int litExhibitAnimal = -1;
+  int litExhibitRow = -1;
   std::vector<std::string> listedExhibitThoughts;
   int shownExhibit = -1, shownListCount = -1;
   int gateExhibit = -1;      // (the gate selected: selectedGateExhibit)

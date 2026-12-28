@@ -7413,15 +7413,15 @@ void UiGameScreen::refreshExhibits() {
     for (int sub : {700, 704})
       if (UiElement *l = element(sub))
         l->setHidden(true);
-    if (!this->listedExhibitAnimals.empty())
+    if (!this->exhibitRows.empty())
       if (UiListBox *l = dynamic_cast<UiListBox *>(element(4326)))
         l->clear();
     if (!this->listedExhibitThoughts.empty())
       if (UiListBox *l = dynamic_cast<UiListBox *>(element(4330)))
         l->clear();
-    this->listedExhibitAnimals.clear();
+    this->exhibitRows.clear();
     this->listedExhibitThoughts.clear();
-    this->litExhibitAnimal = -1;
+    this->litExhibitRow = -1;
     for (int eid : {4319, 4317, 4321})
       text(eid, formatCents(0));
     if (UiImage *stars = dynamic_cast<UiImage *>(element(4315))) {
@@ -7452,54 +7452,77 @@ void UiGameScreen::refreshExhibits() {
   text(4319, cents(ex->donationsLast));
   text(4317, cents(ex->donationsNow));
   text(4321, cents(ex->donationsTotal));
-  // Staff Assigned: a keeper given this exhibit
-  bool assigned = false;
+  // Assignment follows the exhibit ID, even while a worker is elsewhere.
+  std::vector<const Staff::Member *> assigned;
   if (this->staff)
-    for (const Staff::Member &m : this->staff->members())
-      for (int e : m.exhibits)
-        assigned = assigned || e == id;
-  text(4364, this->resource_manager->getString(assigned ? 4360 : 4361));
-  // Animals (zoo.exe 0x467fc8): each one in it by name, its mini icon and
-  // name, the one selected in the zoo lit; picking one selects it (its
-  // information) and centres the view on it
-  if (UiListBox *animalList = dynamic_cast<UiListBox *>(element(4326))) {
-    std::vector<int> in;
+    for (const auto &m : this->staff->members())
+      if (std::find(m.exhibits.begin(), m.exhibits.end(), id) != m.exhibits.end())
+        assigned.push_back(&m);
+  text(4364, this->resource_manager->getString(assigned.empty() ? 4361 : 4360));
+  if (auto *list = dynamic_cast<UiListBox *>(element(4326))) {
+    using Row = ExhibitRow;
+    std::vector<Row> rows;
     if (this->animals)
-      for (const Animals::Member &m : this->animals->members())
+      for (const auto &m : this->animals->members())
         if (m.exhibit == id && !m.escaped && !m.boxed)
-          in.push_back(m.id);
-    std::stable_sort(in.begin(), in.end(), [this](int a, int b) {
-      return this->animals->member(a)->name < this->animals->member(b)->name;
-    });
+          rows.push_back({Row::Animal, m.id, m.name, this->animals->types()[m.type].listIcon(m.female)});
+    std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.name < b.name; });
+    std::stable_sort(assigned.begin(), assigned.end(), [](auto a, auto b) { return a->name < b->name; });
+    rows.push_back({Row::Heading, -1, "Assigned staff (" + std::to_string(assigned.size()) + ")", ""});
+    for (auto *m : assigned)
+      rows.push_back({Row::Worker, m->id, m->name, this->staff->types()[m->type].listImage[m->female ? 1 : 0]});
+
     int lit = -1;
-    for (size_t i = 0; i < in.size(); i++)
-      if (this->animals && in[i] == this->animals->selected)
-        lit = static_cast<int>(i);
-    if (in != this->listedExhibitAnimals) {
-      animalList->clear();
-      for (int aid : in) {
-        const Animals::Member *m = this->animals->member(aid);
-        animalList->addItem(m->name, "", this->animals->types()[m->type].listIcon(m->female));
-      }
-      this->listedExhibitAnimals = in;
-      this->litExhibitAnimal = lit;
-      animalList->setSelectedIndex(lit);
+    for (int i = 0; i < int(rows.size()); ++i) {
+      const auto &r = rows[i];
+      if ((r.kind == Row::Animal && r.id == this->animals->selected) ||
+          (r.kind == Row::Worker && (r.id == this->shownStaff || r.id == this->shownDrt)))
+        lit = i;
     }
-    // (a pick: the bulldozer put away, the animal selected and the view
-    // centred on it, its information shown - zoo.exe
-    // mulhab2_AnimalList_click 0x610755: bulldozeToolOff 0x443b60,
-    // ui_main_4b2322(it, 1), centreViewOn 0x59b90c at its tile)
-    int pick = animalList->getSelectedIndex();
-    if (pick != this->litExhibitAnimal && pick >= 0 && pick < (int)in.size()) {
-      int aid = in[pick];
-      this->litExhibitAnimal = pick;
-      this->bulldozerOff();
-      this->showAnimal(aid);
-      if (this->animalRequest)
-        this->animalRequest(AnimalRequest::Select, aid);
-    } else if (lit != this->litExhibitAnimal) {
-      this->litExhibitAnimal = lit;
-      animalList->setSelectedIndex(lit);
+    if (picked || rows != this->exhibitRows) {
+      list->clear();
+      for (const auto &r : rows) {
+        if (r.kind == Row::Worker && !r.icon.empty() && this->resource_manager->hasResource(r.icon + ".ani"))
+          list->addItem(r.name, this->resource_manager->getAnimation(r.icon));
+        else
+          list->addItem(r.name, "", r.icon);
+        if (r.kind == Row::Heading) {
+          if (assigned.empty())
+            list->setItemDisabled(list->getItemCount() - 1, true);
+          else
+            list->setItemColor(int(list->getItemCount()) - 1, {255, 222, 125, 255});
+        }
+      }
+      this->exhibitRows = std::move(rows);
+      this->litExhibitRow = lit;
+      list->setSelectedIndex(lit);
+    }
+    const int pick = list->getSelectedIndex();
+    if (pick != this->litExhibitRow && pick >= 0 && pick < int(this->exhibitRows.size())) {
+      const Row row = this->exhibitRows[pick];
+      if (row.kind == Row::Heading) {
+        list->setScrollPosition(pick + 1);
+        list->setSelectedIndex(lit);
+      } else {
+        this->litExhibitRow = pick;
+        this->bulldozerOff();
+        if (row.kind == Row::Animal) {
+          this->showAnimal(row.id);
+          if (this->animalRequest)
+            this->animalRequest(AnimalRequest::Select, row.id);
+        } else {
+          if (this->staffRequest)
+            this->staffRequest(StaffRequest::Select, row.id);
+          const auto *worker = this->staff->member(row.id);
+          if (worker && this->staff->types()[worker->type].kind == Staff::Kind::Helicopter)
+            this->showDrt(row.id);
+          else
+            this->showStaff(row.id);
+        }
+      }
+    } else if (lit != this->litExhibitRow) {
+      this->litExhibitRow = lit;
+      list->setSelectedIndex(lit);
     }
   }
   // Thoughts: what guests have thought about it, newest first

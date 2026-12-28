@@ -2454,6 +2454,12 @@ bool SaveGame::load(const std::string &path, World &world, ZooSim &sim, UiGameSc
   i.get(hud.marketingLevel);
   auto &branches = Research::get().branches();
   uint32_t nb = i.raw<uint32_t>();
+  // Secret Unlocks was formerly an optional trailing Research category.
+  // Read its slots into Conservation without shifting the normal programs.
+  auto *conservation = Research::get().branch(1);
+  const bool hasSecrets = conservation && !conservation->categories.empty() &&
+                          conservation->categories.back().nameId == Research::secretsId;
+  int legacyProgram = -1;
   for (uint32_t k = 0; k < nb && !i.bad; k++) {
     ResearchBranch dummy;
     ResearchBranch &br = k < branches.size() ? branches[k] : dummy;
@@ -2465,24 +2471,43 @@ bool SaveGame::load(const std::string &path, World &world, ZooSim &sim, UiGameSc
     // the whole game's - its categories don't line up with the tree now, so
     // its research is read past and starts afresh)
     // Older zoos predate the optional final category. Keep every earlier index.
-    const bool sameTree = nc == br.categories.size() ||
+    const bool legacySecrets = hasSecrets && k == 0 && (br.nameId == 23050 || br.nameId == 23054) &&
+                               nc == br.categories.size() + 1 && version >= 32;
+    const bool sameTree = legacySecrets || nc == br.categories.size() ||
         (!br.categories.empty() && br.categories.back().nameId == Research::secretsId &&
          nc == br.categories.size() - 1);
     for (uint32_t c = 0; c < nc && !i.bad; c++) {
       const bool enabled = version >= 12 ? i.raw<bool>() : true;
       if (sameTree && c < br.enabled.size()) br.enabled[c] = enabled;
       uint32_t np = i.raw<uint32_t>();
+      const bool moving = legacySecrets && c == br.categories.size() &&
+                          np <= conservation->categories.back().programs.size();
+      if (moving) {
+        conservation->enabled.back() = enabled;
+        if (br.currentCategory == int(c)) legacyProgram = br.currentProgram;
+      }
       for (uint32_t p = 0; p < np && !i.bad; p++) {
         float progress = version >= 3 ? i.raw<float>() : static_cast<float>(i.raw<int>());
         bool done = i.raw<bool>();
-        if (sameTree && c < br.categories.size() && p < br.categories[c].programs.size()) {
+        if (moving) {
+          auto &program = conservation->categories.back().programs[p];
+          program.progress = progress;
+          program.done = done;
+        } else if (sameTree && c < br.categories.size() && p < br.categories[c].programs.size()) {
           br.categories[c].programs[p].progress = progress;
           br.categories[c].programs[p].done = done;
         }
       }
     }
-    if (!sameTree && k < branches.size())
+    if ((!sameTree || (legacySecrets && br.currentCategory == int(br.categories.size()))) && k < branches.size())
       Research::get().pick(br);
+  }
+  // Don't displace work already active on the Conservation branch.
+  if (legacyProgram >= 0 && conservation && conservation->enabled.back() &&
+      legacyProgram < int(conservation->categories.back().programs.size()) &&
+      !Research::get().current(*conservation)) {
+    conservation->currentCategory = int(conservation->categories.size()) - 1;
+    conservation->currentProgram = legacyProgram;
   }
   if (!getWorld(&i, world, version))
     return false;

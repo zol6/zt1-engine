@@ -197,11 +197,11 @@ void Research::build(ResourceManager *rm, const std::vector<std::string> &entrie
   }
 }
 
-// Append to the normal Research branch. Keep stable slots across expansion changes:
+// Append to Conservation. Keep stable slots across expansion changes:
 // missing types are never picked and can resume if their files are restored.
 void Research::configureSecrets(bool enabled) {
   for (auto &b : list) {
-    if (b.nameId != 23050 && b.nameId != 23054)
+    if (b.nameId != 23051)
       continue;
     if (!b.categories.empty() && b.categories.back().nameId == secretsId) {
       if (enabled) return;

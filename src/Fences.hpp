@@ -106,6 +106,7 @@ void drawLayered(SDL_Renderer *renderer, const std::function<void()> &draw);
 // (made by createHabitatMgr 0x464925) and its habitats
 class Fences {
   friend class DayNightLighting; // addition: reads the same native wall/platform geometry, never changes it.
+  friend struct ZooCopy;
   friend class SaveGame; // (saving and loading a game)
 public:
   // An edge of the tile grid: along x at line y (horizontal) or along y at

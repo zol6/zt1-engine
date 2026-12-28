@@ -1,5 +1,5 @@
-// addition: session-only construction clipboard. No saved entity IDs, simulation
-// state or live pointers are retained between selection and placement.
+// Session-only clipboard. Cut tracks source object IDs until commit or
+// cancellation. IDs never enter saved blueprints.
 struct ZooCopy {
   using XY = std::pair<int,int>;
   using Edge = Fences::Edge;
@@ -61,7 +61,8 @@ struct ZooCopy {
   SDL_Rect button{50,12,39,39},pasteButton{92,12,39,39};
   bool buttons=false;
   std::string reason;
-  void cancel() { library=false;selectPlan=false;mode=Idle; onMap=false; valid=false; }
+#include "ZooMove.inl"
+  void cancel() { discardCut();library=false;selectPlan=false;mode=Idle; onMap=false; valid=false; }
   bool fail(const std::string &why) { reason=why; return false; }
   static bool canStart(World &w) {
     return !w.terrain.isActive() && !w.isDraggingFence() && !w.isDraggingPath() &&
@@ -83,6 +84,7 @@ struct ZooCopy {
 
   bool capture(World &w,int x0,int y0,int x1,int y1,int exhibit=-1,int object=-1,bool pathOnly=false) {
     Stamp next;
+    if(cutting) cutIds.clear();
     auto &f=w.fences;
     auto &map=w.worldMap;
     std::set<XY> tiles;
@@ -141,6 +143,7 @@ struct ZooCopy {
       } else if(!tiles.count({int(std::floor(o.x-fx*.25f+.01f)),int(std::floor(o.y-fy*.25f+.01f))}) ||
                 !tiles.count({int(std::floor(o.x+fx*.25f-.01f)),int(std::floor(o.y+fy*.25f-.01f))}))
         return fail("Include the entire "+o.typeName+" in the selection");
+      if(cutting) cutIds.push_back(o.id);
       next.things.push_back({o.x-x0,o.y-y0,o.facing,item->cost,fx,fy,file,o.colours});
     }
     if(next.land) for(const auto &[e,p]:f.pieces()) {
@@ -156,6 +159,7 @@ struct ZooCopy {
     }
     if(next.empty()) return fail("Nothing to copy");
     recheckAt=0;
+    if(cutting) {fromX=x0;fromY=y0;}
     clip=std::move(next); mode=Paste; turn=0; reason.clear(); valid=false;
     return true;
   }
@@ -171,7 +175,7 @@ struct ZooCopy {
     }
     if(w.worldMap.isPath(ax,ay)) return capture(w,ax,ay,ax,ay,-1,-1,true);
     Edge e;
-    if(w.pickFence(px,py,e)) {
+    if(!cutting && w.pickFence(px,py,e)) {
       auto *p=w.fences.at(e);
       if(!p || w.fences.types()[p->type].zooWall || p->tank>=0) return fail("Protected wall or tank");
       clip={}; clip.width=clip.height=1;
@@ -192,6 +196,7 @@ struct ZooCopy {
     cost=0; dz=0; reason.clear();
     auto *at=map.getTile(cx,cy);
     if(!at || clip.empty()) return fail("Outside the map");
+    if(cutting) return relocate(w,commit);
     if(clip.land) dz=at->height-clip.base;
     struct Stage {
       struct Ground { MapTile *tile; MapTile before; int x,y; };
@@ -400,9 +405,11 @@ struct ZooCopy {
            g_hud->hasPopup() || UiText::isEditing() || g_console.isOpen();
   }
   static double funds() { return g_sim.unlimited || Features::infiniteMoney ? 1e300 : g_sim.cash(); }
-  void start(bool paste) {
+  void start(bool paste,bool cut=false) {
     if(!canStart(*g_world)) { g_hud->showMessage("Finish the current tool first."); return; }
     if(paste && clip.empty()) { g_hud->showMessage("Copy something first."); return; }
+    if(!paste) {discardCut();cutting=cut;}
+    else if(cutting && mode!=Paste) discardCut();
     selectPlan=false;library=false;
     g_hud->dropPicks();
     g_hud->bulldozerOff();
@@ -421,11 +428,12 @@ struct ZooCopy {
     if(in.event==InputEvent::KEY_ESCAPE && mode!=Idle) { cancel(); return true; }
     if(in.event!=InputEvent::KEY_DOWN) return false;
     auto mods=SDL_GetModState();
-    if((mods&SDL_KMOD_CTRL) && (in.key==SDLK_C || in.key==SDLK_V)) {
-      start(in.key==SDLK_V);
+    if((mods&SDL_KMOD_CTRL) && (in.key==SDLK_C || in.key==SDLK_X || in.key==SDLK_V)) {
+      start(in.key==SDLK_V,in.key==SDLK_X);
       return true;
     }
     if(mode==Paste && (in.key==SDLK_Q || in.key==SDLK_E)) {
+      if(cutting) return true;
       int n=in.key==SDLK_E?1:3;
       turn=(turn+n)%4;
       for(int i=0;i<n;++i) clip.turn();
@@ -451,12 +459,13 @@ struct ZooCopy {
     if(in.event==InputEvent::LEFT_RELEASE && ignoreRelease) {ignoreRelease=false;return true;}
     const bool down=in.event==InputEvent::LEFT_CLICK;
     if(planInput(in,down)) return true;
+    const bool cutHit=buttons && SDL_PointInRect(&mouse,&cutButton);
     const bool copyHit=buttons && SDL_PointInRect(&mouse,&button);
     const bool pasteHit=buttons && SDL_PointInRect(&mouse,&pasteButton);
     if(in.event==InputEvent::RIGHT_CLICK && mode!=Idle) {cancel();return true;}
-    if(mode!=Drag && (copyHit || pasteHit)) {
+    if(mode!=Drag && (copyHit || cutHit || pasteHit)) {
       onMap=false;
-      if(down && (!pasteHit || !clip.empty())) {start(pasteHit);ignoreRelease=true;}
+      if(down && (!pasteHit || !clip.empty())) {start(pasteHit,cutHit);ignoreRelease=true;}
       return true;
     }
     if(mode==Idle) return false;
@@ -492,6 +501,7 @@ struct ZooCopy {
           g_hud->showMessage(reason);
           Sound::get().play("sounds/noplace");
         } else {
+          if(cutting) cancel();
           if(cost>0) g_sim.spend(ZooSim::Construction,cost);
           Sound::get().play("sounds/place");
         }
@@ -640,7 +650,15 @@ struct ZooCopy {
           fill({x-3,y-9,7,3},clip.empty()?SDL_Color{207,208,198,255}:gold);
         }
       };
-      medal(button,mode==Select || mode==Drag,false);
+      medal(button,!cutting && (mode==Select || mode==Drag),false);
+      tile(cutButton,cutting);
+      int cx=cutButton.x+cutButton.w/2,cy=cutButton.y+cutButton.h/2;
+      for(int sign:{-1,1}) {
+        for(int i=-4;i<=8;++i) fill({cx+sign*i*2/3-1,cy-i-1,3,2},cream);
+        for(int u=-3;u<=3;++u) for(int v=-3;v<=3;++v)
+          if(u*u+v*v<=11) fill({cx+4*sign+u,cy+5+v,1,1},u*u+v*v<4?dark:gold);
+      }
+      if(!library && SDL_PointInRect(&mouse,&cutButton)) bar(118,cutButton.y,141,"Cut  (Ctrl+X)",cream);
       medal(pasteButton,mode==Paste,true);
       if(!library && SDL_PointInRect(&mouse,&button)) bar(92,button.y,141,"Copy  (Ctrl+C)",cream);
       else if(!library && !clip.empty() && SDL_PointInRect(&mouse,&pasteButton)) bar(92,pasteButton.y,141,"Paste  (Ctrl+V)",cream);
@@ -649,12 +667,13 @@ struct ZooCopy {
     if(mode==Idle) return;
     std::string line;
     SDL_Color c=cream;
-    if(mode==Select) line=std::string(selectPlan?"Blueprint: ":"Copy: ")+"click an item  |  Drag an area  |  Shift+click an exhibit  |  Right-click to cancel";
-    if(mode==Drag) line="Selection: "+std::to_string(abs(ax-bx)+1)+" x "+std::to_string(abs(ay-by)+1)+"   |   Release to copy";
+    if(mode==Select) line=std::string(selectPlan?"Blueprint: ":cutting?"Cut: ":"Copy: ")+"click an item  |  Drag an area  |  Shift+click an exhibit  |  Right-click to cancel";
+    if(mode==Drag) line="Selection: "+std::to_string(abs(ax-bx)+1)+" x "+std::to_string(abs(ay-by)+1)+(cutting?"   |   Release to move":"   |   Release to copy");
     if(mode==Paste) {
       line="Paste  "+std::to_string(clip.width)+" x "+std::to_string(clip.height)+"   |   Q/E rotate   |   Right-click cancels   |   ";
+      if(cutting) line="Move  "+std::to_string(clip.width)+" x "+std::to_string(clip.height)+"   |   X "+std::to_string(ox-fromX)+"   Y "+std::to_string(oy-fromY)+"   |   ";
       if(!onMap) line+="Move over the map";
-      else if(valid) {line+="$"+std::to_string(cost);c={152,255,153,255};}
+      else if(valid) {line+=cutting?"Click to move (no Undo)  |  Right-click cancels":"$"+std::to_string(cost);c={152,255,153,255};}
       else {line+=reason;c={255,161,126,255};}
     }
     int width=std::min(588,area.w-150);

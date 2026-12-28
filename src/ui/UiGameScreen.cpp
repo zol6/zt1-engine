@@ -3312,7 +3312,7 @@ void UiGameScreen::drawDateTime(SDL_Renderer *renderer) {
 }
 
 void UiGameScreen::draw(SDL_Renderer *renderer, SDL_Rect *layout_rect) {
-  int undoY = !Features::copyTool ? 258 : (layout_rect->h >= 680 ? 354 : 276);
+  int undoY = !Features::copyTool ? 258 : (layout_rect->h >= 680 ? 389 : 276);
   for (auto section : {"single_undo","clear_objects","messages","researchbutton","scenario_data_tab","gameopts"}) {
     this->hud->getIniReader()->set(section,"y",std::to_string(undoY));
     undoY += 35;

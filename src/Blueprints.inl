@@ -238,7 +238,7 @@
       return true;
     }
     if(!library) return false;
-    if(buttons && (inside(button) || inside(pasteButton)) && in.event!=InputEvent::RIGHT_CLICK)
+    if(buttons && (inside(button) || inside(cutButton) || inside(pasteButton)) && in.event!=InputEvent::RIGHT_CLICK)
       return false;
     if(in.event==InputEvent::RIGHT_CLICK) {library=false;return true;}
     if(!inside(bpBox)) {

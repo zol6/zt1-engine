@@ -19,6 +19,7 @@ class WorldRenderer;
 // from the TEST PANEL (fake stats, no animals or guests): an exhibit's fake
 // animal count eats its food down a little every hour, nothing more.
 class ZooItems {
+  friend struct ZooCopy;
   friend class SaveGame; // (saving and loading a game)
 public:
   enum class Kind { Food, Dung, Litter };

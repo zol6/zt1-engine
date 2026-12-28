@@ -1,8 +1,9 @@
     const bool tall=area.h>=680;
     button={tall?8:2,246,tall?34:27,tall?33:28};
-    pasteButton={tall?8:31,tall?281:246,button.w,button.h};
-    bpButton={tall?8:60,tall?316:246,button.w,button.h};
-    bpBox={tall?49:92,std::max(5,std::min(245,area.h-400)),332,349};
+    cutButton={tall?8:31,tall?281:246,button.w,button.h};
+    pasteButton={tall?8:60,tall?316:246,button.w,button.h};
+    bpButton={tall?8:89,tall?351:246,button.w,button.h};
+    bpBox={tall?49:119,std::max(5,std::min(245,area.h-400)),332,349};
     buttons=!g_hud->isOverPanel(button.x+14,button.y+14) &&
             !g_hud->isOverPanel(bpButton.x+14,bpButton.y+14);
     auto tile=[&](SDL_Rect b,bool active) {

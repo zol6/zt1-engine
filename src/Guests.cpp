@@ -1003,6 +1003,10 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
   const bool shopping = need=="food" || need=="drink" || need=="gift";
   const bool seat = need=="eat" || need=="energy";
   const bool service = only < 0 && (need=="bathroom" || shopping || seat || need=="trash");
+  const bool meal = only<0 && (need=="food" || need=="drink");
+  const bool urgent = meal && (need=="food" ? g.hunger : g.thirst)>=uiThreshold;
+  struct Counter { int id, demand, capacity; };
+  std::vector<Counter> counters;
   struct Door { int building,x,y; float wait,lower; int slot=-1; };
   std::vector<Door> candidates;
   int best = -1, bx = -1, by = -1, fullAt = -1, bestSlot = -1;
@@ -1047,6 +1051,7 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
       users += o2.state == State::Using;
       approaching += o2.state == State::Walking && !o2.leaving && o2.pathAt < o2.path.size();
     }
+    if (meal) counters.push_back({int(i),users+approaching,std::max(1,b.capacity)});
     if (users >= b.capacity && only < 0) {
       full = true;
       if (d < fullD)
@@ -1151,12 +1156,11 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
         // Prefer a new or less busy counter for comparable walks.
         // Give recently opened counters a chance to attract passing
         // visitors, without a long detour for an urgent need.
-        wait += 8.f * std::min(1.f,float(o.visitorsTotal)/25.f);
+        wait += (meal && !urgent ? 16.f : 8.f) * std::min(1.f,float(o.visitorsTotal)/25.f);
         if (std::find(g.visits.begin(),g.visits.end(),std::make_pair(int(o.x),int(o.y)))!=g.visits.end())
           wait += 4.f;
       }
-      if (need=="food" || need=="drink")
-        wait=std::min(wait, (need=="food" ? g.hunger : g.thirst)>=uiThreshold ? 14.f : 30.f);
+      if (meal) wait=std::min(wait,urgent ? 14.f : 30.f);
       if (need=="trash") wait=0;
       if (seat && need=="energy" && b.typeName!="bench") wait+=4.f;
       for (const auto &[x,y] : doors) if (walkable(x,y)) {
@@ -1174,6 +1178,31 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
         by = y;
         bestSlot = -1;
       }
+  }
+  if (meal && !urgent) {
+    // Nearby counters share the same stream of visitors. Compare demand
+    // per service place, including customers already walking there.
+    for (auto &door:candidates) {
+      const auto &shop=objs[door.building];
+      int demand=0,capacity=0;
+      for (const auto &counter:counters) {
+        const auto &other=objs[counter.id];
+        const float dx=shop.x-other.x,dy=shop.y-other.y;
+        if (dx*dx+dy*dy>12.f*12.f) continue;
+        demand+=counter.demand;
+        capacity+=counter.capacity;
+      }
+      // Allow a moderate detour for a quieter court. Prefer one in
+      // the direction the guest was already heading for a visit.
+      float pressure=std::min(22.f,9.f*demand/std::max(1,capacity));
+      if (g.state==State::Walking && g.pathAt<g.path.size() && g.building<0) {
+        auto [tx,ty]=g.path.back();
+        const float toward=std::hypot(g.x-tx,g.y-ty)-std::hypot(shop.x-tx,shop.y-ty);
+        pressure+=std::clamp(6.f-.35f*toward,0.f,12.f);
+      }
+      door.wait+=pressure;
+      door.lower+=pressure;
+    }
   }
   bool routed=false;
   if (!candidates.empty()) {
@@ -2335,6 +2364,7 @@ double Guests::admit(double admission) {
     return 0;
   Guest g;
   g.id = this->nextId++;
+  g.tickMs = float((unsigned(g.id)*617u)%1000u);
   g.type = std::uniform_int_distribution<int>(0, static_cast<int>(this->typeList.size()) - 1)(this->rng);
   const Type &t = this->typeList[g.type];
   for (int s = 0; s < 4; s++)
@@ -4216,10 +4246,17 @@ void Guests::tick(Guest &g) {
                   int angry, int wantThought, int noneThought, const char *what) {
     // (off for it already - its goal +0x24e that kind, or "eat" for food:
     // no increment and no anger at its limit; zoo.exe 0x43bb49)
-    const bool goingFor = g.need == what || (std::string(what) == "food" && g.need == "eat");
+    const int hand = handFor(what);
+    const bool goingFor = g.need == what || (hand==0 && g.need == "eat");
     if (!g.recheck) {
       if (--check >= 0)
         return;
+      // Guests have slightly different meal intervals. Keep the saved
+      // countdown intact until it expires, and leave all other needs alone.
+      if (hand==0 && period>=6) {
+        const int spread=period/6;
+        period+=int((unsigned(g.id)*1103515245u+12345u)>>16)%(2*spread+1)-spread;
+      }
       check = period - 1;
       if (!goingFor) {
         delta += static_cast<float>(increment);
@@ -4231,7 +4268,6 @@ void Guests::tick(Guest &g) {
             {"increment", !g.recheck && !goingFor ? increment : 0},
             {"at its limit: happiness", !g.recheck && !goingFor && value >= limit ? angry : 0}, {"threshold", threshold});
     // (food or a drink in its hands: not off for more - 0x43bbb5, 0x43bd3b)
-    const int hand = handFor(what);
     if (hand >= 0 && hand <= 1 && g.inventory[hand])
       return;
     // (not inside a building or at its door - 0x43735c, guestAtBuildingEntrance
@@ -4248,11 +4284,14 @@ void Guests::tick(Guest &g) {
         (g.need=="bathroom" || g.need=="food" || g.need=="drink" ||
          ((g.need=="eat" || g.need=="energy" || g.need=="gift") &&
           value<uiThreshold && std::string(what)!="bathroom"))) return;
+    // Stable individual appetite, independent of the order guests are
+    // processed. Keep the actual hunger and the red UI threshold intact.
+    if (hand==0) threshold=std::clamp(threshold+int((unsigned(g.id)*2654435761u >> 16)%13)-6,1,100);
     // Give hunger and thirst a head start for the walk to a counter.
     // Only interrupt a sightseeing trip for a short stop on the way.
     const bool early = (hand==0 || hand==1) && (g.building<0 || g.need=="fun") && value<threshold &&
                        value>=std::max(1,threshold-9) && g.bathroom<type.bathroomThreshold &&
-                       g.tired<type.energyThreshold && g.hunger<type.hungerThreshold &&
+                       g.tired<type.energyThreshold && (hand==0 || g.hunger<type.hungerThreshold) &&
                        g.thirst<type.thirstThreshold;
     if ((value >= threshold || early) && g.state != State::Using && !goingFor && !g.leaving && g.state != State::Fleeing &&
         !g.puking && g.eatStep == -1 && g.state != State::Water) {

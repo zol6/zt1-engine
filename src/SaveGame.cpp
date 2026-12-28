@@ -969,6 +969,8 @@ bool SaveGame::loadOriginalWorld(World &world) {
     Guests::Guest g;
     g.basePace = true;
     g.id = static_cast<int>(o.id);
+    // Saves retain whole-second countdowns, but not the subsecond phase.
+    g.tickMs = float((unsigned(g.id)*617u)%1000u);
     g.type = type;
     g.name = o.name.empty() ? "Guest " + std::to_string(g.id) : o.name;
     g.x = o.x / 64.0f;
@@ -2727,6 +2729,7 @@ bool SaveGame::load(const std::string &path, World &world, ZooSim &sim, UiGameSc
     Guests::Guest g;
     g.basePace = true;
     i.get(g.id);
+    g.tickMs = float((unsigned(g.id)*617u)%1000u);
     i.get(g.type);
     i.get(g.colours);
     i.get(g.x);

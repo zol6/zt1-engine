@@ -958,6 +958,14 @@ std::vector<std::pair<int, int>> Guests::doorTiles(const PlacedObjects::Object &
   for (const auto &[ex, ey] : b.doors) {
     float x = o.x + (ex * acrossX + ey * fwdX) / 64.0f, y = o.y + (ex * acrossY + ey * fwdY) / 64.0f;
     std::pair<int, int> t{static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y))};
+    // A quarter-tile vending machine's use point can round back
+    // onto its own unpaved tile. Serve from the facing path only.
+    if ((o.typeName=="vendfood" || o.typeName=="vendsoda") && map && fences &&
+        t.first==int(o.x) && t.second==int(o.y) && !walkable(t.first,t.second)) {
+      const int nx=t.first+int(std::round(fwdX)), ny=t.second+int(std::round(fwdY));
+      if ((nx==t.first || ny==t.second) && walkable(nx,ny) && canStep(t.first,t.second,nx,ny))
+        t={nx,ny};
+    }
     if (std::find(tiles.begin(), tiles.end(), t) == tiles.end())
       tiles.push_back(t);
   }
@@ -992,8 +1000,10 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
   const auto &objs = this->objects->objects();
   // Food, drink and toilet trips compete for the same service capacity.
   // Keep explicit destinations (e.g. a guest put down by a shop) unchanged.
-  const bool service = only < 0 && (need=="bathroom" || need=="food" || need=="drink");
-  struct Door { int building,x,y; float wait,lower; };
+  const bool shopping = need=="food" || need=="drink" || need=="gift";
+  const bool seat = need=="eat" || need=="energy";
+  const bool service = only < 0 && (need=="bathroom" || shopping || seat || need=="trash");
+  struct Door { int building,x,y; float wait,lower; int slot=-1; };
   std::vector<Door> candidates;
   int best = -1, bx = -1, by = -1, fullAt = -1, bestSlot = -1;
   float bestD = 1e9f, fullD = 1e9f;
@@ -1008,10 +1018,10 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
     float d = std::hypot(o.x - g.x, o.y - g.y);
     if (d > radius && only < 0)
       continue;
-    // For a rest, favour a free public bench over a dining seat when
-    // the detour is at most four tiles. Keep the actual search radius.
-    if (need=="energy" && b.typeName=="bench" && only<0)
-      d-=4.f;
+    // Do not repeatedly route customers to a counter that will refuse
+    // the sale on arrival. Manual destinations still use the price check.
+    if (shopping && only<0 && b.commerce && b.price>0 &&
+        priceOf(o,b)>=b.price*Original::economy().itemExpensive) continue;
     // (a full trash can: none of its rubbish taken)
     if (need == "trash" && o.trashCan && o.fill >= 24)
       continue;
@@ -1093,7 +1103,12 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
           const float d2 = (ex - g.x) * (ex - g.x) + (ey - g.y) * (ey - g.y);
           if (b.typeName=="bench" && index && index->benchAt(int(2*ex),int(2*ey)))
             continue;
-          if (walkable(tx, ty) && d2 < nearest) {
+          if (service && walkable(tx,ty)) {
+            const float penalty = need=="energy" && b.typeName!="bench" ? 4.f : 0.f;
+            const float dx=std::max(0.f,std::abs(g.x-tx-.5f)-.5f);
+            const float dy=std::max(0.f,std::abs(g.y-ty-.5f)-.5f);
+            candidates.push_back({int(i),tx,ty,penalty,penalty+std::hypot(dx,dy),int(k)});
+          } else if (walkable(tx, ty) && d2 < nearest) {
             nearest = d2;
             slotAt = static_cast<int>(k);
             sx = tx;
@@ -1131,7 +1146,19 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
       // Estimate waiting in tiles. Incoming guests affect the choice but
       // don't occupy seats or prevent a closer visitor from entering.
       const float load = float(users + approaching) / std::max(1,b.capacity);
-      const float wait = std::min(40.f, load * std::clamp(b.timeInside,4.f,10.f));
+      float wait = std::min(40.f, load * std::clamp(b.timeInside,4.f,10.f));
+      if (shopping) {
+        // Prefer a new or less busy counter for comparable walks.
+        // Give recently opened counters a chance to attract passing
+        // visitors, without a long detour for an urgent need.
+        wait += 8.f * std::min(1.f,float(o.visitorsTotal)/25.f);
+        if (std::find(g.visits.begin(),g.visits.end(),std::make_pair(int(o.x),int(o.y)))!=g.visits.end())
+          wait += 4.f;
+      }
+      if (need=="food" || need=="drink")
+        wait=std::min(wait, (need=="food" ? g.hunger : g.thirst)>=uiThreshold ? 14.f : 30.f);
+      if (need=="trash") wait=0;
+      if (seat && need=="energy" && b.typeName!="bench") wait+=4.f;
       for (const auto &[x,y] : doors) if (walkable(x,y)) {
         const float dx=std::max(0.f,std::abs(g.x-x-.5f)-.5f);
         const float dy=std::max(0.f,std::abs(g.y-y-.5f)-.5f);
@@ -1162,8 +1189,11 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
         length+=std::hypot(u-x,v-y);
         x=u; y=v;
       }
+      // Do not carry lunch across the zoo while a standing meal is possible.
+      if (need=="eat" && length-door.wait>10.f) continue;
+      if (shopping && radius<1000 && length-door.wait>radius) continue;
       if (length>=bestD) continue;
-      bestD=length; best=door.building; bx=door.x; by=door.y; bestSlot=-1;
+      bestD=length; best=door.building; bx=door.x; by=door.y; bestSlot=door.slot;
       g.path.swap(trial.path);
       g.pathAt=0; g.speed=trial.speed; g.anim=trial.anim;
       g.animTime=0; g.reverse=false;
@@ -1408,8 +1438,13 @@ void Guests::useBuilding(Guest &g) {
         think(g, 10073, buildingName(o));
         g.dHappy += static_cast<float>(this->typeList[g.type].priceAngry);
       }
+      const std::string retry = g.need;
       g.building = -1;
       g.need.clear();
+      // A stand can fill up during the walk. Try another accessible
+      // counter now instead of waiting for the next hunger check.
+      if (full && (retry=="food" || retry=="drink" || retry=="gift") &&
+          !g.leaving && seekBuilding(g,retry,1000,false)) return;
       play(g, "stand", 0.5f);
       return;
     }
@@ -1613,7 +1648,7 @@ const Guests::BuildingInfo *Guests::heldItem(uint32_t id) const {
 // the walk's tile (checkArrivedOnTile 0x412603), and then (atTarget
 // 0x52d9b8) task 0x6d - eatStanding
 void Guests::goEat(Guest &g) {
-  const bool seat = seekBuilding(g, "eat", this->searchRadius, false);
+  const bool seat = seekBuilding(g, "eat", std::min(10,this->searchRadius), false);
   ZT_STEP("0x59d479", "Food in hand: a seat to eat it at (cSearchRadius)?", {"found", seat ? "yes" : "no"});
   if (seat)
     return;
@@ -3343,13 +3378,23 @@ void Guests::decide(Guest &g) {
             bestScore = s, drawn = i;
         }
       }
+      // Keep variety among unvisited attractions, but compare a second
+      // option so a long walk is less likely to be interrupted by a need.
+      int alternate = -1;
+      if (!this->useAttractionAttractiveness && fun.size()>1) {
+        const size_t other = (size_t(roll-unseen)+1+size_t(g.id)%(fun.size()-1))%fun.size();
+        alternate=fun[other];
+        auto distance=[&](int i) {return std::hypot(objs[i].x-g.x,objs[i].y-g.y);};
+        if(distance(alternate)+5.f<distance(drawn)) std::swap(drawn,alternate);
+      }
       const PlacedObjects::Object &o = objs[static_cast<size_t>(drawn)];
       ZT_STEP("0x4282e1",
               this->useAttractionAttractiveness ? "Picks the attraction scoring highest (the furthest)"
                                                 : "Picks an attraction it hasn't been to (the one drawn)",
               {"attraction", o.typeName}, {"index", roll - unseen}, {"attractions left", static_cast<int>(fun.size())},
               {"exhibits unseen", unseen});
-      if (seekBuilding(g, "fun", 1000, true, drawn))
+      if (seekBuilding(g, "fun", 1000, true, drawn) ||
+          (alternate>=0 && seekBuilding(g,"fun",1000,false,alternate)))
         return;
     } else if (total > 0 && roll >= unseen + static_cast<int>(fun.size())) {
       int sx = -1, sy = -1;
@@ -4200,12 +4245,21 @@ void Guests::tick(Guest &g) {
     // Finish the trip instead of alternating between an urgent toilet,
     // a food stand and a drink stand on successive need checks.
     if (g.state==State::Walking && g.building>=0 && g.pathAt<g.path.size() &&
-        (g.need=="bathroom" || g.need=="food" || g.need=="drink")) return;
-    if (value >= threshold && g.state != State::Using && !goingFor && !g.leaving && g.state != State::Fleeing &&
+        (g.need=="bathroom" || g.need=="food" || g.need=="drink" ||
+         ((g.need=="eat" || g.need=="energy" || g.need=="gift") &&
+          value<uiThreshold && std::string(what)!="bathroom"))) return;
+    // Give hunger and thirst a head start for the walk to a counter.
+    // Only interrupt a sightseeing trip for a short stop on the way.
+    const bool early = (hand==0 || hand==1) && (g.building<0 || g.need=="fun") && value<threshold &&
+                       value>=std::max(1,threshold-9) && g.bathroom<type.bathroomThreshold &&
+                       g.tired<type.energyThreshold && g.hunger<type.hungerThreshold &&
+                       g.thirst<type.thirstThreshold;
+    if ((value >= threshold || early) && g.state != State::Using && !goingFor && !g.leaving && g.state != State::Fleeing &&
         !g.puking && g.eatStep == -1 && g.state != State::Water) {
-      think(g, wantThought);
+      if (!early) think(g, wantThought);
       const bool seat = std::string(what) == "energy";
-      if (!seekBuilding(g, what, seat ? this->searchRadius : 1000)) {
+      if (!seekBuilding(g, what, early ? (g.need=="fun" ? 9 : 23) : seat ? this->searchRadius : 1000,!early)) {
+        if (early) return;
         if (!this->seekFull && !this->seekNoRoute)
           think(g, noneThought);
         // (no seat: guestFindSeat 0x5adfac sets +0x33e - the checks after
@@ -4217,10 +4271,17 @@ void Guests::tick(Guest &g) {
   };
   need(g.bathroomCheck, type.bathroomCheck, g.dBathroom, g.bathroom, type.bathroomIncrement, type.bathroomThreshold,
        100, type.angryBathroom, 10084, kNoRestroom, "bathroom");
+  // Check both even if the preferred kind has no reachable counter.
+  auto checkDrink = [&] {
+    need(g.thirstCheck, type.thirstCheck, g.dThirst, g.thirst, type.thirstIncrement, type.thirstThreshold, 100,
+         type.angryThirst, 10082, kThirstyNoDrink, "drink");
+  };
+  const bool drinkFirst = g.recheck && g.building<0 && !g.inventory[1] &&
+                          g.thirst>=type.thirstThreshold && g.thirst>g.hunger;
+  if (drinkFirst) checkDrink();
   need(g.hungerCheck, type.hungerCheck, g.dHunger, g.hunger, type.hungerIncrement, type.hungerThreshold, 100,
        type.angryFood, 10079, kHungryNoFood, "food");
-  need(g.thirstCheck, type.thirstCheck, g.dThirst, g.thirst, type.thirstIncrement, type.thirstThreshold, 100,
-       type.angryThirst, 10082, kThirstyNoDrink, "drink");
+  if (!drinkFirst) checkDrink();
   need(g.energyCheck, type.energyCheck, g.dTired, g.tired, type.energyIncrement, type.energyThreshold, type.maxEnergy,
        type.angryEnergy, kTired, 10093, "energy");
   // The trash check (zoo.exe 0x43aedc), every cTrashCheck (30) while it isn't
@@ -4884,6 +4945,23 @@ void Guests::update(float seconds, int zooRating, double admission) {
       }
     }
     decide(g);
+  }
+  for (Guest &g : this->list) {
+    if (g.id==this->carried || g.showTank>=0) continue;
+    // A loaded walk, a newly placed bench or a seat exit can leave the
+    // walker inside a blocked quarter. Replanning from there never advances.
+    if (index && !g.hidden && !g.ride && g.state!=State::Using && g.state!=State::Water &&
+        g.anim=="walk" && index->benchAt(int(std::floor(2*g.x)),int(std::floor(2*g.y)))) {
+      const int x=int(std::floor(g.x)), y=int(std::floor(g.y));
+      float best=1e9f, px=g.x, py=g.y;
+      for(int u=2*x;u<2*x+2;++u) for(int v=2*y;v<2*y+2;++v) {
+        if(index->benchAt(u,v)) continue;
+        const float ax=u*.5f+.25f, ay=v*.5f+.25f;
+        const float d=std::hypot(ax-g.x,ay-g.y);
+        if(d<best) {best=d;px=ax;py=ay;}
+      }
+      g.x=px;g.y=py;
+    }
   }
   // Gone out of the gate
   this->list.erase(std::remove_if(this->list.begin(), this->list.end(),

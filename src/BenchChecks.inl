@@ -23,7 +23,10 @@ if (std::getenv("ZT_BENCH_CHECKS")) {
       for (int i : benches) {
         const auto &o=objects[i];
         const float dx=(o.facing&2)?.25f:.5f, dy=(o.facing&2)?.5f:.25f;
-        if (g.x>=o.x-dx && g.x<o.x+dx && g.y>=o.y-dy && g.y<o.y+dy) ++crossings;
+        if (g.x>=o.x-dx && g.x<o.x+dx && g.y>=o.y-dy && g.y<o.y+dy) {
+          if(crossings<4) out<<"overlap tick "<<t<<" guest "<<g.id<<" pos "<<g.x<<","<<g.y<<" bench "<<o.x<<","<<o.y<<" state "<<int(g.state)<<std::endl;
+          ++crossings;
+        }
       }
     }
     peak=std::max(peak,int(seats.size()));

@@ -1,10 +1,70 @@
+  int grabX=-1,grabY=-1;
+  int pivotX() const { return cutting && grabX>=0 ? grabX : clip.width/2; }
+  int pivotY() const { return cutting && grabY>=0 ? grabY : clip.height/2; }
+  std::vector<XY> extraPath;
+  // A short shift may run into the path bordering a rectangular pen.
+  // Offer to carry that strip too, without ever claiming another enclosure.
+  bool planCut(World &w,bool commit,ZooCopy *proposal=nullptr) {
+    extraPath.clear();
+    if(relocate(w,commit)) return true;
+    const int dx=ox-fromX,dy=oy-fromY;
+    if(commit || !clip.land || clip.walls.empty() || (dx!=0)==(dy!=0) ||
+       abs(dx)>=clip.width || abs(dy)>=clip.height ||
+       clip.cells.size()!=size_t(clip.width*clip.height)) return false;
+    int x1=fromX+clip.width-1,y1=fromY+clip.height-1;
+    auto extra=[&](int x,int y){return x<fromX || x>x1 || y<fromY || y>y1;};
+    bool path=false;
+    for(int n=1;n<=4;n++) {
+      int l=fromX-(dx<0?n:0),r=x1+(dx>0?n:0);
+      int t=fromY-(dy<0?n:0),b=y1+(dy>0?n:0);
+      for(int y=t;y<=b;y++) for(int x=l;x<=r;x++) if(extra(x,y)) {
+        if(w.fences.exhibitAt(x,y)>=0 || !w.fences.insideZoo(x,y)) return false;
+        if(w.worldMap.isPath(x,y)) path=true;
+      }
+      if(!path) continue;
+      ZooCopy candidate;
+      candidate.cutting=true;
+      if(!candidate.capture(w,l,t,r,b)) continue;
+      if(candidate.clip.walls.size()!=clip.walls.size()) return false;
+      for(int id:cutIds) if(std::find(candidate.cutIds.begin(),candidate.cutIds.end(),id)==candidate.cutIds.end())
+        return false;
+      for(int id:candidate.cutIds) {
+        auto *o=w.placedObjects.byId(id);
+        if(!o) return false;
+        if(extra(int(o->x),int(o->y)) &&
+           (o->className!="objects" || o->subClass!="other" || o->structure))
+          return false;
+      }
+      candidate.ox=l+dx;candidate.oy=t+dy;
+      if(!candidate.relocate(w,false)) continue;
+      for(auto &cell:candidate.clip.cells) if(extra(l+cell.x,t+cell.y))
+        extraPath.emplace_back(l+cell.x,t+cell.y);
+      if(proposal) *proposal=std::move(candidate);
+      reason.clear();
+      return true;
+    }
+    return false;
+  }
+  bool confirmPath(World &w) {
+    ZooCopy proposal;
+    if(!planCut(w,false,&proposal) || extraPath.empty()) return false;
+    ignoreRelease=false;
+    g_hud->askConfirm("Move the highlighted path strip and its furniture too? This cannot be undone.",
+      [this,proposal=std::move(proposal)]() mutable {
+        if(!g_world || !cutting || mode!=Paste || !canStart(*g_world)) return;
+        if(!proposal.relocate(*g_world,true)) {g_hud->showMessage(proposal.reason);return;}
+        cancel();
+        Sound::get().play("sounds/place");
+      });
+    return g_hud->hasDialog();
+  }
   bool cutting=false;
   SDL_Rect cutButton{};
   int fromX=0,fromY=0;
   std::vector<int> cutIds;
   void discardCut() {
     if(cutting && mode==Paste) clip={};
-    cutting=false;cutIds.clear();
+    cutting=false;cutIds.clear();extraPath.clear();grabX=grabY=-1;
   }
 
   // Nothing is removed until every source and destination check has passed.
@@ -58,7 +118,7 @@
       return fail("Another fence is in the way");
     for(auto [x,y]:dst) if(!src.count({x,y})) {
       if(f.tileFit(x,y,map,true)!=Fences::Fit::Ok || f.exhibitAt(x,y)>=0 ||
-         w.index.blocked(x,y) || map.isPath(x,y)) return fail("Clear the destination first");
+         w.index.blocked(x,y) || map.isPath(x,y)) return fail("Blocked tile: "+std::to_string(x)+", "+std::to_string(y));
       if(!clip.land && (!w.canLayPath(x,y) || w.terrain.isWater(x,y)))
         return fail("Path needs clear, dry ground");
     }

@@ -21,38 +21,41 @@ if(std::getenv("ZT_MOVE_CHECKS")){
   }
   c.cancel();
   out<<"cancel "<<c.clip.empty()<<std::endl;
-  for(int id:{20,22,24}) {
-    c.cutting=true;
-    if(!c.capture(*world,0,0,0,0,id)) {out<<"failed "<<id<<" "<<c.reason<<std::endl;return 74;}
-    out<<"ok "<<id<<" objects "<<c.clip.things.size()<<std::endl;
+  int failures=0;
+  auto before=f.pieces().size();
+  for(int pen:{20,22,24}) {
+    c.start(false,true);
+    auto [x0,y0]=*f.exhibit(pen)->tiles.begin();
+    c.ax=c.bx=x0+2;c.ay=c.by=y0+3;c.whole=true;c.forceArea=false;
+    if(!c.select(*world)) {out<<"failed "<<pen<<" "<<c.reason<<std::endl;return 74;}
+    if(c.place(*world,c.ax,c.ay-4,0,false)) return 82;
+    if(!c.place(*world,c.ax,c.ay+4,0,false) || c.ox!=x0 || c.oy!=y0+4) {
+      out<<"blocked "<<pen<<" "<<c.reason<<std::endl;failures++;c.cancel();continue;
+    }
+    ZooCopy proposal;
+    if(!c.planCut(*world,false,&proposal) || c.extraPath.empty()) return 83;
+    if(c.place(*world,c.ax,c.ay+4,0,true) || f.exhibitAt(x0,y0)!=pen) return 84;
+    auto added=proposal.cutIds.size()-c.cutIds.size();
+    if(!c.confirmPath(*world) || !g_hud->hasDialog()) return 85;
+    g_hud->answerDialog(false);
+    if(f.exhibitAt(x0,y0)!=pen || !c.cutting || !c.confirmPath(*world) || !g_hud->hasDialog()) return 88;
+    g_hud->answerDialog(true);
+    if(c.cutting || !c.clip.empty()) return 89;
+    if(f.exhibitAt(x0,y0)==pen || f.exhibitAt(x0,y0+4)!=pen) return 86;
+    out<<"moved "<<pen<<" path + furniture "<<added<<std::endl;
     c.cancel();
   }
-  for(int x0:{36,35}) for(int x1:{70,71,72}) for(int y1:{88,89,90}) {
-    c.cutting=true;
-    if(!c.capture(*world,x0,74,x1,y1)) {out<<"select failed "<<c.reason<<std::endl;continue;}
-    int u=x0+c.clip.width/2,v=74+c.clip.height/2+4;
-    if(!c.place(*world,u,v,0,false)) {out<<"blocked "<<x0<<" "<<x1<<" "<<y1<<" "<<c.reason<<std::endl;continue;}
-    auto before=f.pieces().size();
-    if(!c.place(*world,u,v,0,true) || before!=f.pieces().size()) return 75;
-    for(auto &m:world->getStaff().members()) if(m.exhibits.size() && m.visit>=0 && !f.exhibit(m.visit)) return 81;
-    for(int id:{20,22,24}) {
-      auto *pen=f.exhibit(id);
-      if(!pen || pen->tiles.size()!=(id==24?144:120)) return 80;
-    }
-    out<<"moved "<<x0<<" "<<x1<<" "<<y1<<std::endl;
-    int n=0;
-    for(auto &a:world->getAnimals().members()) if(a.exhibit==20||a.exhibit==22||a.exhibit==24) {
-      if(f.exhibitAt(int(a.x),int(a.y))!=a.exhibit) return 76;
-      ++n;
-    }
-    out<<"tigers "<<n<<std::endl;
-    c.cancel();
-    static const bool keys[SDL_SCANCODE_COUNT]={};
-    world->setPaused(false);
-    for(int k=0;k<60;k++) world->update(keys,.1f,0.f);
-    if(!gameSave(outDir+"/moved.zoo")) return 77;
-    out<<"saved"<<std::endl;
-    return n==9?0:78;
+  if(failures || f.pieces().size()!=before) return 87;
+  int n=0;
+  for(auto &a:world->getAnimals().members()) if(a.exhibit==20||a.exhibit==22||a.exhibit==24) {
+    if(f.exhibitAt(int(a.x),int(a.y))!=a.exhibit) return 76;
+    ++n;
   }
-  return 79;
+  out<<"tigers "<<n<<std::endl;
+  static const bool keys[SDL_SCANCODE_COUNT]={};
+  world->setPaused(false);
+  for(int k=0;k<60;k++) world->update(keys,.1f,0.f);
+  if(!gameSave(outDir+"/moved.zoo")) return 77;
+  out<<"saved"<<std::endl;
+  return n==9?0:78;
 }

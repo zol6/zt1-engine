@@ -159,7 +159,7 @@ struct ZooCopy {
     }
     if(next.empty()) return fail("Nothing to copy");
     recheckAt=0;
-    if(cutting) {fromX=x0;fromY=y0;}
+    if(cutting) {fromX=x0;fromY=y0;grabX=grabY=-1;extraPath.clear();}
     clip=std::move(next); mode=Paste; turn=0; reason.clear(); valid=false;
     return true;
   }
@@ -171,7 +171,9 @@ struct ZooCopy {
       return capture(w,ax,ay,ax,ay,-1,i);
     if(whole || ex>=0) {
       if(ex<0) return fail("Click inside a land exhibit");
-      return capture(w,ax,ay,ax,ay,ex);
+      if(!capture(w,ax,ay,ax,ay,ex)) return false;
+      if(cutting) {grabX=ax-fromX;grabY=ay-fromY;}
+      return true;
     }
     if(w.worldMap.isPath(ax,ay)) return capture(w,ax,ay,ax,ay,-1,-1,true);
     Edge e;
@@ -192,11 +194,11 @@ struct ZooCopy {
   bool place(World &w,int cx,int cy,double cash,bool commit) {
     auto &map=w.worldMap;
     auto &f=w.fences;
-    ox=cx-clip.width/2; oy=cy-clip.height/2;
+    ox=cx-pivotX(); oy=cy-pivotY();
     cost=0; dz=0; reason.clear();
     auto *at=map.getTile(cx,cy);
     if(!at || clip.empty()) return fail("Outside the map");
-    if(cutting) return relocate(w,commit);
+    if(cutting) return planCut(w,commit);
     if(clip.land) dz=at->height-clip.base;
     struct Stage {
       struct Ground { MapTile *tile; MapTile before; int x,y; };
@@ -497,6 +499,10 @@ struct ZooCopy {
         ignoreRelease=true;
         if(!canStart(w)) { cancel();return true; }
         recheckAt=0;
+        if(cutting) {
+          ox=bx-pivotX();oy=by-pivotY();
+          if(confirmPath(w)) return true;
+        }
         if(!place(w,bx,by,funds(),true)) {
           g_hud->showMessage(reason);
           Sound::get().play("sounds/noplace");
@@ -520,7 +526,7 @@ struct ZooCopy {
     // Do not redo all footprint and fence checks on every rendered frame.
     // Always check again at commit, even if the pointer has not moved.
     if(!paste) { valid=true; recheckAt=0; }
-    else if(ox!=bx-clip.width/2 || oy!=by-clip.height/2 || SDL_GetTicks()>=recheckAt) {
+    else if(ox!=bx-pivotX() || oy!=by-pivotY() || SDL_GetTicks()>=recheckAt) {
       valid=place(w,bx,by,funds(),false);
       recheckAt=SDL_GetTicks()+180;
     }
@@ -550,6 +556,14 @@ struct ZooCopy {
         for(int x=std::min(x0,bx);x<=std::max(x0,bx);++x)
           if(auto *t=w.worldMap.getTile(x,y)) quad(x,y,1,1,*t,0,tint,58);
     } else {
+      if(cutting) {
+        for(auto &cell:clip.cells)
+          quad(fromX+cell.x,fromY+cell.y,1,1,cell.tile,0,{45,48,57,255},145);
+        for(auto [x,y]:extraPath) if(auto *t=w.worldMap.getTile(x,y)) {
+          quad(x,y,1,1,*t,0,{255,196,49,255},155);
+          quad(x+ox-fromX,y+oy-fromY,1,1,*t,0,{255,196,49,255},95);
+        }
+      }
       std::map<XY,const MapTile*> proposed;
       for(const auto &c:clip.cells) {
         int x=c.x+ox,y=c.y+oy;
@@ -673,7 +687,7 @@ struct ZooCopy {
       line="Paste  "+std::to_string(clip.width)+" x "+std::to_string(clip.height)+"   |   Q/E rotate   |   Right-click cancels   |   ";
       if(cutting) line="Move  "+std::to_string(clip.width)+" x "+std::to_string(clip.height)+"   |   X "+std::to_string(ox-fromX)+"   Y "+std::to_string(oy-fromY)+"   |   ";
       if(!onMap) line+="Move over the map";
-      else if(valid) {line+=cutting?"Click to move (no Undo)  |  Right-click cancels":"$"+std::to_string(cost);c={152,255,153,255};}
+      else if(valid) {line+=cutting?(!extraPath.empty()?"Click to include gold path strip":"Click to move (no Undo)  |  Right-click cancels"):"$"+std::to_string(cost);c={152,255,153,255};}
       else {line+=reason;c={255,161,126,255};}
     }
     int width=std::min(588,area.w-150);

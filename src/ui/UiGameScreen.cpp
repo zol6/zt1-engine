@@ -5265,6 +5265,10 @@ void UiGameScreen::refreshStaff() {
         }
       }
       text(3503, formatCost(t.salary));
+      // Keep the full two lines for the current duty and exhibit name.
+      text(3506, t.kind == Staff::Kind::Guide
+                     ? "Group " + std::to_string(m->followers.size()) + "  Talks " + std::to_string(m->talksGiven)
+                     : this->resource_manager->getString(3506));
       text(3505, this->staff->dutyText(*m));
       if (UiListBox *duties = dynamic_cast<UiListBox *>(z->getElementById(3587)))
         for (int i = 0; i < 4; i++)

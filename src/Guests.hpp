@@ -291,6 +291,7 @@ public:
     // has cheered it yet
     int guide = -1;
     bool tourHeard = false;
+    bool followingGuide = false;
     // Attacked by a loose predator (never twice); while caught, its
     // bCaughtBy set's lines (the next one to run) and its attacker (zoo.exe
     // +0x22c, the predator's id; -1 once fShowPredator has let it go) - not
@@ -350,6 +351,8 @@ public:
   std::vector<std::pair<int, int>> viewingTiles(int exhibit) const;
   // The tiles a guest can walk to from a tile (tests, placing things)
   std::set<std::pair<int, int>> reachableFrom(int x, int y) const;
+  void followGuide(Guest &g, int x, int y, int endX, int endY);
+  std::function<bool(int)> guideSelected;
   bool joinTour(int guest, int guide, int exhibit, int tx, int ty);
   // A follower again after a load (its guide saved its list): sent to the
   // guide's spot as joinTour sends one, without joinTour's tests; false if

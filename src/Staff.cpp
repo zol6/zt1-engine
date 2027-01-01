@@ -708,6 +708,8 @@ void Staff::resumeTour(const Member &m, const std::vector<std::pair<int, bool>> 
   if (!g || !this->guests)
     return;
   g->followers.clear();
+  g->tourStops = {m.visit};
+  g->regroupLeft = 4;
   for (const auto &[guest, heard] : followers)
     if (this->guests->resumeTour(guest, m.id, m.visit, m.goalX, m.goalY, heard))
       g->followers.push_back(guest);
@@ -3210,7 +3212,7 @@ void Staff::visitStep(Member &m, const WorldMap &map, Fences &fences) {
 // and its followers' happiness up cTourGuideBonus; with none, the trip ends
 // (0x58ad88)
 // ----------------------------------------------------------------------------
-bool Staff::tourWork(Member &m, const WorldMap &map, Fences &fences) {
+bool Staff::tourWork(Member &m, const WorldMap &map, Fences &fences, bool onward) {
   if (!this->guests)
     return false;
   ZT_FN("0x58ce7e", "A tour guide picks a trip");
@@ -3228,29 +3230,48 @@ bool Staff::tourWork(Member &m, const WorldMap &map, Fences &fences) {
   }
   if (choices.empty())
     return false;
+  if (!onward) m.tourStops.clear();
+  choices.erase(std::remove_if(choices.begin(), choices.end(), [&](int id) {
+    return std::find(m.tourStops.begin(),m.tourStops.end(),id) != m.tourStops.end();
+  }), choices.end());
+  if (choices.empty()) return false;
   int pick = choices[std::uniform_int_distribution<size_t>(0, choices.size() - 1)(this->rng)];
-  // (one without animals: no trip this time - zoo.exe 0x58ae2c, 0x58b0a3)
+  this->viewing.refresh(map, fences);
+  const auto &areas = this->viewing.areas();
+  // Keep the next stop local so that the group can stay together.
+  if (onward) {
+    float best = 1e30f;
+    for (int id : choices) {
+      auto *ex = fences.exhibit(id);
+      if (!ex || ex->animals <= 0) continue;
+      for (int a : this->viewing.of(id)) {
+        if (areas[a].seen.empty()) continue;
+        for (auto [x,y] : areas[a].viewing) {
+          float d = std::hypot(m.x-x-.5f,m.y-y-.5f);
+          if (d < best) { best = d; pick = id; }
+        }
+      }
+    }
+  }
   const Fences::Exhibit *picked = fences.exhibit(pick);
   if (!picked || picked->animals <= 0)
     return false;
-  // Its viewing areas with guests at them (0x58ae2c: +0x54 over 0) that see
-  // some of it (0x43aac6); none, no trip. Then, 50/50 (0x58b0a3), one of them
-  // at random (0x428741) or the one whose viewing tile, one picked at random
-  // in each, is nearest the guide (0x58b46e: squared tiles, the first on a
-  // tie; the exhibit it talks about at a tile, 0x61b68a, is not compared)
-  this->viewing.refresh(map, fences);
+  // Prefer an audience for the first stop. An assigned guide can also
+  // bring visitors to a quiet exhibit by recruiting along the way.
   this->viewing.countGuests(*this->guests);
-  const auto &areas = this->viewing.areas();
   std::vector<int> looked;
   for (int a : this->viewing.of(pick))
-    if (areas[a].guests > 0 && !areas[a].seen.empty() && !areas[a].viewing.empty())
+    if ((onward || areas[a].guests > 0) && !areas[a].seen.empty() && !areas[a].viewing.empty())
       looked.push_back(a);
   ZT_STEP("0x58ae2c", "Its viewing areas with guests at them", {"areas", static_cast<int>(this->viewing.of(pick).size())},
           {"with guests", static_cast<int>(looked.size())});
-  if (looked.empty())
-    return false;
+  if (looked.empty() && !m.exhibits.empty())
+    for (int a : this->viewing.of(pick))
+      if (!areas[a].seen.empty() && !areas[a].viewing.empty())
+        looked.push_back(a);
+  if (looked.empty()) return false;
   int area = -1;
-  if (std::uniform_int_distribution<int>(0, 1)(this->rng) == 0) {
+  if (!onward && std::uniform_int_distribution<int>(0, 1)(this->rng) == 0) {
     area = looked[std::uniform_int_distribution<size_t>(0, looked.size() - 1)(this->rng)];
     ZT_STEP("0x428741", "One of them at random");
   } else {
@@ -3282,8 +3303,20 @@ bool Staff::tourWork(Member &m, const WorldMap &map, Fences &fences) {
   // step 0x436794 sets it) is 1 along the walk of task 0x76, +0x2a0 1 from its
   // start, so the walk gathers as ours does; in the talk (0x77) +0x20c is 0
   // and it gathers all the same, 0x58d043)
+  std::vector<int> previous;
+  if (onward)
+    for (int id : m.followers)
+      if (auto *g = this->guests->guest(id); g && g->guide == m.id)
+        previous.push_back(id);
   this->guests->releaseTour(m.id);
   m.followers.clear();
+  if (onward)
+    for (int id : previous)
+      if (this->guests->joinTour(id,m.id,pick,spot.first,spot.second))
+        m.followers.push_back(id);
+  m.tourStops.push_back(pick);
+  m.regroupLeft = 4;
+  m.escortTick = m.pauseTour = 0;
   m.job = Job::Tour;
   m.visit = pick;
   m.goalX = spot.first;
@@ -4141,6 +4174,10 @@ void Staff::update(float seconds, const WorldMap &map, Fences &fences) {
         m.rotorRamp = false;
       }
     }
+    if (t.kind == Kind::Guide && m.job != Job::Tour && !m.followers.empty() && this->guests) {
+      this->guests->releaseTour(m.id);
+      m.followers.clear();
+    }
     // A tour guide's crowd-check count (ZTTourGuide::tick 0x58ceb9: +0x29c down one a
     // tick whatever it is doing, at 0 reset to cCrowdCheck - 1 - a look for followers
     // while it leads or speaks)
@@ -4366,6 +4403,23 @@ void Staff::update(float seconds, const WorldMap &map, Fences &fences) {
     // A tour guide: a look for followers every cCrowdCheck ticks (on the way
     // and while talking); the talk (speak, looped - see where it starts)
     if (m.job == Job::Tour) {
+      if (!m.speaking && this->guests && m.pathAt < m.path.size() && (m.escortTick -= seconds) <= 0) {
+        m.escortTick = 0.8f;
+        bool behind = false;
+        for (int id : m.followers) {
+          auto *g = this->guests->guest(id);
+          if (!g || g->guide != m.id) continue;
+          this->guests->followGuide(*g,int(m.x),int(m.y),m.goalX,m.goalY);
+          behind |= std::hypot(g->x-m.x,g->y-m.y) > 3.5f;
+        }
+        if (behind && m.regroupLeft > 0) {
+          m.regroupLeft -= 0.8f;
+          m.anim = "idle";
+          m.escortTick = 0.8f;
+          m.pauseTour = 0.8f;
+        }
+      }
+      if (!m.speaking && m.pauseTour > 0 && (m.pauseTour -= seconds) > 0) continue;
       if (crowdLook && (m.pathAt < m.path.size() || m.speaking))
         this->gatherFollowers(m);
       if (m.speaking) {
@@ -4377,6 +4431,9 @@ void Staff::update(float seconds, const WorldMap &map, Fences &fences) {
         }
         if (m.speakLeft <= 0) {
           m.speaking = false;
+          ++m.talksGiven;
+          if (!m.followers.empty() && m.tourStops.size() < 3 && tourWork(m,map,fences,true))
+            continue;
           if (this->guests) this->guests->releaseTour(m.id);
           m.followers.clear();
           m.job = Job::None;
@@ -4546,6 +4603,10 @@ void Staff::update(float seconds, const WorldMap &map, Fences &fences) {
           // its atTarget 0x58d068 is the base's (slot 0x5c), and checkArrived
           // 0x58a85e ends it when the unit's set is no longer bSpeak (ours:
           // speakLeft, the set's measured length)
+          this->gatherFollowers(m);
+          for (int id : m.followers)
+            if (auto *g = this->guests->guest(id))
+              this->guests->followGuide(*g,m.goalX,m.goalY,m.goalX,m.goalY);
           if (m.followers.empty()) {
             m.job = Job::None;
             m.anim = "idle";

@@ -325,6 +325,9 @@ public:
     bool sweeping = false; // moving with the tank sweep (bCleanTankSub)
     // A tour guide's trip: the exhibit, the guests following, its talk
     std::vector<int> followers;
+    std::vector<int> tourStops;
+    int talksGiven = 0;
+    float regroupLeft = 0, escortTick = 0, pauseTour = 0;
     float crowdClock = 0, speakLeft = 0;
     bool speaking = false;
     // (debug) the A* tiles of its current route and where it's going
@@ -548,7 +551,7 @@ private:
   mutable ViewingAreas viewing; // (mutable: its fence-type cache, asked from const steps)
   double recycling = 0;
   void dungRecycled(float x, float y);
-  bool tourWork(Member &m, const WorldMap &map, Fences &fences);
+  bool tourWork(Member &m, const WorldMap &map, Fences &fences, bool onward = false);
   void gatherFollowers(Member &m);
   bool catchWork(Member &m, const WorldMap &map, const Fences &fences);
   void helicopterStep(Member &m, float seconds, const WorldMap &map, const Fences &fences);

@@ -583,6 +583,7 @@ bool World::loadFreeform(const std::string &path) {
     return deepest;
   };
   staff.setObjects(&placedObjects);
+  guests.guideSelected = [this](int id) { return this->staff.selected == id; };
   guests.guideSpeaking = [this](int id) { return this->staff.guideSpeaking(id); };
   guests.guideBonusOf = [this](int id) {
     for (const Staff::Member &m : this->staff.members())

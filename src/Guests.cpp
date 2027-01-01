@@ -2639,6 +2639,28 @@ std::vector<std::pair<int, int>> Guests::viewingTiles(int exhibit) const {
 
 // (zoo.exe 0x58d79e: not while busy or on another tour, nor over any need's
 // threshold; 1 in 10 to the guide's own tile, else a viewing tile near it)
+// Follow the moving guide using guest routing, including its fence and bench checks.
+void Guests::followGuide(Guest &g, int x, int y, int endX, int endY) {
+  if (g.state != State::Walking || g.leaving || g.building >= 0) return;
+  if (std::abs(x-endX) <= 2 && std::abs(y-endY) <= 2) {
+    if (g.followingGuide && !routeToTour(g,endX,endY)) {
+      g.guide = -1;
+      g.target = -1;
+      g.path.clear();
+      g.pathAt = 0;
+    }
+    g.followingGuide = false;
+    return;
+  }
+  if (int(g.x)==x && int(g.y)==y) {
+    g.path.clear();
+    g.pathAt = 0;
+    g.followingGuide = true;
+  } else if (walkable(x,y) && walkTo(g,x,y,typeList[g.type].speed)) {
+    g.followingGuide = true;
+  }
+}
+
 bool Guests::joinTour(int guest, int guide, int exhibit, int tx, int ty) {
   for (Guest &g : this->list) {
     if (g.id != guest)
@@ -2663,6 +2685,8 @@ bool Guests::joinTour(int guest, int guide, int exhibit, int tx, int ty) {
       return false;
     g.state = State::Walking;
     g.guide = guide;
+    g.gawkObject = -1;
+    g.followingGuide = false;
     g.tourHeard = false;
     g.target = exhibit;
     return true;
@@ -4807,6 +4831,9 @@ void Guests::update(float seconds, int zooRating, double admission) {
     }
     if (g.showTank >= 0)
       continue; // Show routes, seating and exit behavior retain the guest.
+    // A guide waypoint is not a viewing stop.
+    if (g.guide >= 0 && g.followingGuide && g.state == State::Walking && g.pathAt >= g.path.size())
+      continue;
     // Walking
     if (g.pathAt < g.path.size()) {
       auto [tx, ty] = g.path[g.pathAt];
@@ -4877,6 +4904,8 @@ void Guests::update(float seconds, int zooRating, double admission) {
       if (g.pathAt >= g.path.size()) {
         g.path.clear();
         g.pathAt = 0;
+        if (g.guide >= 0 && g.followingGuide && g.state == State::Walking)
+          continue;
         if (g.state == State::Water) {
           // (its leg done: the next frame says what next - waterNext)
           g.playFor = 0;
@@ -4927,6 +4956,8 @@ void Guests::update(float seconds, int zooRating, double admission) {
     // 0x42321a: class slot 0x44, then atTarget), done - even mid-play; else
     // a play done, the next (whileGoing 0x42325d)
     if (g.state == State::Gawking && g.target >= 0 && g.viewEnd > 0) {
+      if (g.guide >= 0 && g.viewEnd <= this->clock)
+        g.viewEnd = this->clock + 1;
       if (this->clock >= g.viewEnd) {
         viewDone(g);
         g.state = State::Walking;
@@ -5362,7 +5393,7 @@ void Guests::collect(const WorldRenderer &view, const WorldMap &map, std::vector
     if (g.reverse && a->frameCount() > 0) // (fPlayReverse: last frame first)
       d.frame = a->frameCount() - 1 - d.frame % a->frameCount();
     out.push_back(d);
-    if (g.id == this->selected && this->selectArrow)
+    if (this->selectArrow && (g.id == this->selected || (g.guide >= 0 && guideSelected && guideSelected(g.guide))))
       out.push_back({depth + 0.0001f, sx, sy - 36.0f, this->selectArrow, CompassDirection::N,
                      SDL_Color{255, 255, 255, 255}, false});
   }

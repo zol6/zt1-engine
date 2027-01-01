@@ -7952,6 +7952,13 @@ std::string watchGuides(World &world, int seconds) {
   Fences &fz = world.getFences();
   struct Seen { bool touring = false, spoke = false; int trips = 0, talks = 0, alone = 0, groupSum = 0, groupMax = 0, tanks = 0; std::set<int> exhibits; };
   std::map<int, Seen> seen;
+  std::map<int, std::vector<int>> lastGroup;
+  if (std::getenv("ZT_CHECK_TOUR_STOPS")) {
+    // Diagnostic world only. Give guides several stops even in a single-assignment save.
+    for (const auto &m : staff.members())
+      if (staff.types()[m.type].kind == Staff::Kind::Guide)
+        staff.member(m.id)->exhibits.clear();
+  }
   if (std::getenv("ZT_CHECK_JUNGLE_ROCK")) {
     auto &animals = world.getAnimals();
     auto &objects = world.objectsMutable();
@@ -8009,6 +8016,15 @@ std::string watchGuides(World &world, int seconds) {
     for (const Staff::Member &m : staff.members()) {
       if (staff.types()[m.type].kind != Staff::Kind::Guide)
         continue;
+      if (step % 30 == 0 && !m.speaking && m.job == Staff::Job::Tour) {
+        int following = 0;
+        for (int id : m.followers)
+          if (auto *g = world.getGuests().guest(id); g && g->guide == m.id && g->followingGuide)
+            ++following;
+        if (following)
+          out << s << "s escort " << m.id << " stop " << m.tourStops.size() << " following " << following
+              << " waiting " << (m.pauseTour > 0) << " completed " << m.talksGiven << "\n";
+      }
       Seen &v = seen[m.id];
       const bool touring = m.job == Staff::Job::Tour;
       const Fences::Exhibit *ex = fz.exhibit(m.visit);
@@ -8028,6 +8044,14 @@ std::string watchGuides(World &world, int seconds) {
       if (touring && m.speaking && !v.spoke) {
         v.spoke = true;
         v.talks++;
+        auto &previous = lastGroup[m.id];
+        if (m.tourStops.size() > 1) {
+          int retained = 0;
+          for (int id : m.followers)
+            if (std::find(previous.begin(),previous.end(),id) != previous.end()) ++retained;
+          out << "guide " << m.id << " stop " << m.tourStops.size() << " retained " << retained << "\n";
+        }
+        previous = m.followers;
         v.groupSum += static_cast<int>(m.followers.size());
         v.groupMax = std::max(v.groupMax, static_cast<int>(m.followers.size()));
         out << s << "s guide " << m.id << " talks to " << m.followers.size() << "\n";

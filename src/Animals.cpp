@@ -4393,8 +4393,6 @@ const Animals::ObjectInfo &Animals::infoOf(const std::string &file) const {
       o.fx = std::max(1, ai->getInt(ints, "cfootprintx", 1));
       o.fy = std::max(1, ai->getInt(ints, "cfootprinty", 1));
       o.foliage = ai->getInt(ints, "cfoliage", 0) != 0;
-      // bwalljun.ai lists Jungle Rock under rocks but omits cRock.
-      o.rock = o.nameId == 9217 || ai->getInt(ints, "crock", 0) != 0;
       o.stink = ai->getInt(ints, "cstink", 0) > 0;
       o.shelter = ai->getInt(ints, "cshelter", 0) != 0;
       o.capacity = ai->getInt(ints, "ccapacity", 0);
@@ -4406,6 +4404,8 @@ const Animals::ObjectInfo &Animals::infoOf(const std::string &file) const {
       // Age Animal Zoo: a smilodon's exhibit with the snowy rock cave rated
       // objects 29.064 there, ours 28.736 - the cave left out of the shelters)
       const CatalogItem *listed = ItemCatalog::get().find(file);
+      // Several rock formations are listed in the rocks tab without cRock.
+      o.rock = ai->getInt(ints, "crock", 0) != 0 || (listed && listed->members.count("rocks"));
       o.building = file.find("/building/") != std::string::npos || (listed && listed->registrySection == "building");
       o.adultChange = static_cast<float>(ai->getInt(ints, "cadultchange", 0));
       o.childChange = static_cast<float>(ai->getInt(ints, "cchildchange", 0));
@@ -4711,9 +4711,8 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
           objectSum += std::trunc(v * 100.0f / o.area);
           if (o.info->stink)
             poo = true;
-          // Jungle Rock covers ground even when its rainforest habitat is
-          // disliked. Keep that penalty in objectSum and the advisor list.
-          if (o.info->rock && (v >= 0 || o.info->nameId == 9217))
+          // Coverage is physical. Species preferences still affect objectSum.
+          if (o.info->rock)
             rockSlots++;
           if (v >= 0) {
             if (o.info->foliage)

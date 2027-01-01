@@ -7959,32 +7959,51 @@ std::string watchGuides(World &world, int seconds) {
       if (staff.types()[m.type].kind == Staff::Kind::Guide)
         staff.member(m.id)->exhibits.clear();
   }
-  if (std::getenv("ZT_CHECK_JUNGLE_ROCK")) {
+  if (std::getenv("ZT_CHECK_ROCKS") || std::getenv("ZT_CHECK_JUNGLE_ROCK")) {
     auto &animals = world.getAnimals();
     auto &objects = world.objectsMutable();
-    auto *item = ItemCatalog::get().findName(9217);
-    std::set<int> checked;
-    for (const auto &a : animals.members()) {
-      auto *pen = fz.exhibit(a.exhibit);
-      if (!item || !pen || !checked.insert(a.exhibit).second) continue;
-      animals.suitability(a.id,world.getMap(),fz);
-      auto *rating = animals.habitatRating(a);
-      if (!rating) continue;
-      float before = rating->rockShare;
-      for (auto [x,y] : pen->tiles) {
-        if (world.objectFit(item->file,float(x),y+.5f,0)!=Fences::Fit::Ok ||
-            !objects.add(item->file,float(x),y+.5f,0)) continue;
-        animals.markDirty();
+    std::map<int,std::string> rocks;
+    for (const auto &item : ItemCatalog::get().all())
+      if (item.members.count("rocks")) rocks[item.nameId] = item.file;
+    // The base scenery.cfg comments out this variant, but its AI has cRock.
+    if (std::getenv("ZT_CHECK_LEGACY_ROCK")) rocks[9201] = "scenery/other/lrock2.ai";
+    for (const auto &[id,file] : rocks) {
+      if (!std::getenv("ZT_CHECK_ROCKS") && id != 9217) continue;
+      auto [fx,fy] = world.footprint(file);
+      std::set<int> checked;
+      int placed = 0;
+      for (const auto &a : animals.members()) {
+        auto *pen = fz.exhibit(a.exhibit);
+        if (!pen || !checked.insert(a.exhibit).second) continue;
         animals.suitability(a.id,world.getMap(),fz);
-        float after = animals.habitatRating(a)->rockShare;
-        objects.remove(int(objects.objects().size())-1);
-        animals.markDirty();
-        out << "Jungle Rock " << a.name << " " << before << " -> " << after << "\n";
-        if (after <= before) return out.str()+"FAIL Jungle Rock";
-        break;
+        auto *rating = animals.habitatRating(a);
+        if (!rating) continue;
+        float before = rating->rockShare, oldObjects = rating->objects;
+        for (auto [x,y] : pen->tiles) {
+          bool inside = true;
+          for (int i=0;i<fx;i+=2)
+            for (int j=0;j<fy;j+=2)
+              if (!pen->tiles.count({x+i/2,y+j/2})) inside = false;
+          float cx=x+fx*.25f, cy=y+fy*.25f;
+          if (!inside || world.objectFit(file,cx,cy,0)!=Fences::Fit::Ok ||
+              !objects.add(file,cx,cy,0)) continue;
+          animals.markDirty();
+          animals.suitability(a.id,world.getMap(),fz);
+          auto *after = animals.habitatRating(a);
+          float delta = after->rockShare - before;
+          float expected = 25.f*fx*fy/pen->tiles.size();
+          out << id << " " << a.name << " coverage " << delta << " expected " << expected
+              << " objects " << oldObjects << " -> " << after->objects << "\n";
+          objects.remove(int(objects.objects().size())-1);
+          animals.markDirty();
+          if (std::abs(delta-expected) > .0001f) out << "FAIL coverage " << file << "\n";
+          ++placed;
+          break;
+        }
       }
+      if (!placed) out << "FAIL placement " << file << "\n";
     }
-    return out.str().empty() ? "FAIL Jungle Rock placement" : out.str();
+    return out.str().empty() ? "FAIL no rocks" : out.str();
   }
   for (const Staff::Member &m : staff.members())
     if (staff.types()[m.type].kind == Staff::Kind::Guide) {

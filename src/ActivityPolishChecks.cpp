@@ -7952,6 +7952,33 @@ std::string watchGuides(World &world, int seconds) {
   Fences &fz = world.getFences();
   struct Seen { bool touring = false, spoke = false; int trips = 0, talks = 0, alone = 0, groupSum = 0, groupMax = 0, tanks = 0; std::set<int> exhibits; };
   std::map<int, Seen> seen;
+  if (std::getenv("ZT_CHECK_JUNGLE_ROCK")) {
+    auto &animals = world.getAnimals();
+    auto &objects = world.objectsMutable();
+    auto *item = ItemCatalog::get().findName(9217);
+    std::set<int> checked;
+    for (const auto &a : animals.members()) {
+      auto *pen = fz.exhibit(a.exhibit);
+      if (!item || !pen || !checked.insert(a.exhibit).second) continue;
+      animals.suitability(a.id,world.getMap(),fz);
+      auto *rating = animals.habitatRating(a);
+      if (!rating) continue;
+      float before = rating->rockShare;
+      for (auto [x,y] : pen->tiles) {
+        if (world.objectFit(item->file,float(x),y+.5f,0)!=Fences::Fit::Ok ||
+            !objects.add(item->file,float(x),y+.5f,0)) continue;
+        animals.markDirty();
+        animals.suitability(a.id,world.getMap(),fz);
+        float after = animals.habitatRating(a)->rockShare;
+        objects.remove(int(objects.objects().size())-1);
+        animals.markDirty();
+        out << "Jungle Rock " << a.name << " " << before << " -> " << after << "\n";
+        if (after <= before) return out.str()+"FAIL Jungle Rock";
+        break;
+      }
+    }
+    return out.str().empty() ? "FAIL Jungle Rock placement" : out.str();
+  }
   for (const Staff::Member &m : staff.members())
     if (staff.types()[m.type].kind == Staff::Kind::Guide) {
       out << "guide " << m.id << " assigned to";

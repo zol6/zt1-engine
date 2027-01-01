@@ -4393,7 +4393,8 @@ const Animals::ObjectInfo &Animals::infoOf(const std::string &file) const {
       o.fx = std::max(1, ai->getInt(ints, "cfootprintx", 1));
       o.fy = std::max(1, ai->getInt(ints, "cfootprinty", 1));
       o.foliage = ai->getInt(ints, "cfoliage", 0) != 0;
-      o.rock = ai->getInt(ints, "crock", 0) != 0;
+      // bwalljun.ai lists Jungle Rock under rocks but omits cRock.
+      o.rock = o.nameId == 9217 || ai->getInt(ints, "crock", 0) != 0;
       o.stink = ai->getInt(ints, "cstink", 0) > 0;
       o.shelter = ai->getInt(ints, "cshelter", 0) != 0;
       o.capacity = ai->getInt(ints, "ccapacity", 0);
@@ -4710,9 +4711,11 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
           objectSum += std::trunc(v * 100.0f / o.area);
           if (o.info->stink)
             poo = true;
+          // Jungle Rock covers ground even when its rainforest habitat is
+          // disliked. Keep that penalty in objectSum and the advisor list.
+          if (o.info->rock && (v >= 0 || o.info->nameId == 9217))
+            rockSlots++;
           if (v >= 0) {
-            if (o.info->rock)
-              rockSlots++;
             if (o.info->foliage)
               foliage = true;
           } else if (o.info->nameId) {

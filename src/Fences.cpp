@@ -506,8 +506,10 @@ void Fences::load(const ZooReader &reader, WorldMap &map) {
       std::memcpy(&g.facing, obj.payload.data() + 16, 4);
     gates.push_back(g);
   }
-  this->entranceX = reader.getEntranceX();
-  this->entranceY = reader.getEntranceY();
+  // Blank Lab maps have no source camera. Let findInside locate the
+  // actual gate when the map design is applied instead of using (0,0).
+  this->entranceX = reader.getMapWidth() > 0 ? reader.getEntranceX() : -1;
+  this->entranceY = reader.getMapHeight() > 0 ? reader.getEntranceY() : -1;
   this->findInside(gates);
   SDL_Log("[Fences] %zu fence pieces from the map", this->edges.size());
 }

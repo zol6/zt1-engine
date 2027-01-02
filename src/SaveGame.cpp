@@ -212,7 +212,7 @@ static UINT_PTR CALLBACK saveFormatHook(HWND dialog,UINT message,WPARAM,LPARAM d
 #endif
 
 // Saved Game files, in the Saved Games folder
-static std::string fileDialog(bool saving) {
+static std::string fileDialog(bool saving, bool engineOnlyDefault = false) {
 #ifdef _WIN32
   char file[MAX_PATH] = {};
   std::string dir = SaveGame::folder();
@@ -238,7 +238,16 @@ static std::string fileDialog(bool saving) {
   ofn.nMaxFile = MAX_PATH;
   if (last.empty())
     ofn.lpstrInitialDir = dir.c_str();
-  ofn.lpstrDefExt = saving ? "zoo" : "zt1save";
+  if (saving && engineOnlyDefault) {
+    // No original map template on a blank custom map. Avoid carrying an
+    // unrelated .zoo filename into the engine-only save dialog.
+    ofn.nFilterIndex = 2;
+    if (std::filesystem::path(last).extension() != ".zt1save") {
+      file[0] = 0;
+      ofn.lpstrInitialDir = dir.c_str();
+    }
+  }
+  ofn.lpstrDefExt = saving && !engineOnlyDefault ? "zoo" : "zt1save";
   ofn.lpstrTitle = saving ? "Save a zoo..." : "Load a zoo...";
   ofn.Flags = OFN_NOCHANGEDIR | (saving ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
   if(saving) {
@@ -254,7 +263,7 @@ static std::string fileDialog(bool saving) {
 #endif
 }
 
-std::string SaveGame::askSavePath() { return fileDialog(true); }
+std::string SaveGame::askSavePath(bool engineOnlyDefault) { return fileDialog(true, engineOnlyDefault); }
 std::string SaveGame::askLoadPath() { return fileDialog(false); }
 
 // zoo.exe: [user] lastfile - written with the path by saveZooDialog 0x4769ac

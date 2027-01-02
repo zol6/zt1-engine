@@ -60,7 +60,7 @@ public:
   static bool saveMap(const std::string &path, World &world, const std::string &over);
   static bool applyMap(const std::vector<char> &data, World &world);
   // The Windows "Save a zoo..." / "Load a zoo..." dialogs (empty: cancelled)
-  static std::string askSavePath();
+  static std::string askSavePath(bool engineOnlyDefault = false);
   static std::string askLoadPath();
   // zoo.ini [user] lastfile: the zoo last saved or loaded through the
   // dialogs, which they start on and Continue Saved Game loads; a new zoo

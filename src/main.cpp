@@ -4571,7 +4571,7 @@ static void startGoals(ResourceManager *rm, const std::string &mapPath, bool res
 static bool gameSave(const std::string &given = "") {
   if (!g_hud || !g_world)
     return false;
-  std::string path = given.empty() ? SaveGame::askSavePath() : given;
+  std::string path = given.empty() ? SaveGame::askSavePath(g_world->mapReader().getMapWidth() == 0) : given;
   if (path.empty())
     return false; // (cancelled)
   bool ok = SaveGame::save(path, *g_world, g_sim, *g_hud, g_currentMapPath);

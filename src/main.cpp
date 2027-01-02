@@ -542,6 +542,9 @@ static void drawOptions(SDL_Renderer *renderer, ResourceManager *rm, UiOptions *
 }
 
 namespace ScenarioTime {
+static int original = 0, months = 0;
+static constexpr SDL_Rect steps[] = {{18,226,52,24},{72,226,44,24},{263,226,44,24},{309,226,52,24}};
+static constexpr int deltas[] = {-12,-1,1,12};
 static int factor = 1;
 static bool visible = false;
 static constexpr int values[] = {1,2,3,5,0};
@@ -563,7 +566,14 @@ static void draw(SDL_Renderer *r, ResourceManager *rm) {
     SDL_Rect dst{rect.x+(rect.w-w)/2,rect.y+(rect.h-h)/2,w,h};
     ZT_RenderCopy(r,tex,nullptr,&dst);
   };
-  paint({15,251,349,31},dark);
+  paint({15,223,349,59},dark);
+  const char *stepText[]={"-12","-1","+1","+12"};
+  for(int i=0;i<4;++i) {
+    paint(steps[i],{58,83,60,255});
+    label(steps[i],stepText[i],cream);
+  }
+  std::string display = months ? std::to_string(months)+(months==1 ? " month" : " months") : "Unlimited";
+  label({117,226,145,24},display.c_str(),factor<0 ? gold : cream);
   label({15,254,70,25},"Duration",gold);
   const char *names[]={"Original","2x","3x","5x","Unlimited"};
   for(int i=0;i<5;++i) {
@@ -576,6 +586,12 @@ static void draw(SDL_Renderer *r, ResourceManager *rm) {
 }
 static bool click(const Input &in) {
   if(!visible || in.type!=InputType::POSITIONED || in.event!=InputEvent::LEFT_CLICK) return false;
+  for(int i=0;i<4;++i) if(SDL_PointInRect(&in.position,&steps[i])) {
+    const int base=months ? months : original;
+    const int target=std::clamp(std::min(base,9999)+deltas[i],1,9999);
+    factor=target==original ? 1 : -target;
+    return true;
+  }
   for(int i=0;i<5;++i) if(SDL_PointInRect(&in.position,&buttons[i])) {
     factor=values[i];
     return true;
@@ -3507,7 +3523,11 @@ static void updateScenarioDetails(UiLayout *layout,
         Goals page;
         page.load(resourceManager, scenario->scenarioPath);
         ScenarioTime::visible=!isLocked && page.originalMonths>0;
-        if(ScenarioTime::visible) page.setDurationFactor(ScenarioTime::factor);
+        if(ScenarioTime::visible) {
+          page.setDurationFactor(ScenarioTime::factor);
+          ScenarioTime::original=page.originalMonths;
+          ScenarioTime::months=page.durationMonths;
+        }
         const std::vector<Goals::Line> lines = page.lines();
         objList->setWrapped(!lines.empty());
         for (const Goals::Line &line : lines)
@@ -9252,6 +9272,17 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       updateScenarioDetails(menu,sm,rm);
       report<<"button "<<ScenarioTime::factor<<std::endl;
     }
+    auto step=[&](int i,int expected) {
+      Input in{};
+      in.type=InputType::POSITIONED;
+      in.event=InputEvent::LEFT_CLICK;
+      in.position={ScenarioTime::steps[i].x+3,230};
+      if(!ScenarioTime::click(in)) return false;
+      updateScenarioDetails(menu,sm,rm);
+      report<<"months "<<ScenarioTime::months<<std::endl;
+      return ScenarioTime::months==expected;
+    };
+    if(!step(0,1)||!step(1,1)||!step(3,13)||!step(1,12)||!step(2,13)||!step(1,12)) return 7;
     drawLayoutCentered(renderer,menu,rm);
     SDL_RenderPresent(renderer);
     drawLayoutCentered(renderer,menu,rm);
@@ -9264,16 +9295,18 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     g_scenarioListBox=nullptr;
     g_scenarioMap=nullptr;
     g_scenarioDescText=nullptr;
-    if(!startScenario(rm,*pick,2)) return 3;
+    idx=0;
+    while ((pick=sm->getScenario(idx)) && pick->scenarioPath.find("scn09")==std::string::npos) ++idx;
+    if(!pick || !startScenario(rm,*pick,ScenarioTime::factor) || g_goals.originalMonths!=36) return 3;
     report<<"start "<<g_goals.durationMonths<<std::endl;
     if(g_goals.durationMonths!=12) return 4;
-    for(int f : {2,0,1,3,5}) {
+    for(int f : {-12,-1,-17,2,0,1,3,5}) {
       g_goals.setDurationFactor(f);
       for(auto ext : {".zt1save",".zoo"}) {
         auto file=outDir+"/timed"+ext;
         if(!gameSave(file)||!gameLoad(rm,file)) return 5;
         report<<ext<<" "<<f<<" "<<g_goals.durationMonths<<std::endl;
-        if(g_goals.durationMonths!=6*f || g_goals.durationFactor!=f) return 6;
+        if(g_goals.durationMonths!=(f<0 ? -f : 36*f) || g_goals.durationFactor!=f) return 6;
       }
     }
     return 0;

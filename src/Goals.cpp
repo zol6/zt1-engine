@@ -223,10 +223,12 @@ void Goals::addLines(const Node &n, std::vector<Line> &out) const {
 }
 
 bool Goals::setDurationFactor(int factor) {
-  if (factor != 0 && factor != 1 && factor != 2 && factor != 3 && factor != 5) return false;
+  // The saved duration field keeps the original preset codes. Negative
+  // values encode an exact number of months, independent of the scenario.
+  if (factor < -9999 || factor == 4 || factor > 5) return false;
   if (originalMonths <= 0 || originalMonths > 2147483647 / 5) return factor == 1;
   durationFactor = factor;
-  durationMonths = originalMonths * factor;
+  durationMonths = factor < 0 ? -factor : originalMonths * factor;
   // Zero satisfies just the deadline, so meeting the objectives can still win.
   durationState = factor == 0 ? 1 : 0;
   return true;

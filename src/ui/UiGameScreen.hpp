@@ -810,6 +810,10 @@ private:
   int messageSerial = 0, messagesListedSerial = -1;
   size_t messagesListed = static_cast<size_t>(-1);
   std::string messageListTop;
+  int messageMask = 7;
+  std::vector<int> messageRows;
+  int messageFilterAt(SDL_Point point) const;
+  void drawMessageFilters(SDL_Renderer *renderer, SDL_Rect panel);
   int animalFilter = 0, guestFilter = 0;
   std::vector<int> listedAnimals, listedGuests;
   int litAnimal = -1, litGuest = -1;

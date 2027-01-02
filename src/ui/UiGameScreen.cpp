@@ -3363,6 +3363,7 @@ void UiGameScreen::draw(SDL_Renderer *renderer, SDL_Rect *layout_rect) {
     if (e.id == 6)
       drawFamily(renderer, r);
     if(e.id==16 && Features::familyTree) drawMemorial(renderer,r);
+    if (e.id == 29) drawMessageFilters(renderer,r);
     // (its lock, at the title bar's left end)
     e.lockRect = {0, 0, 0, 0};
     if (this->lockable(e))
@@ -3439,10 +3440,64 @@ void UiGameScreen::dragUiScale(SDL_Renderer *renderer) {
 
 // The button under the cursor with help (the topmost shown one), else over
 // the map the tool's hint
+// Urgent, general and good news, in the free space left of the title.
+static SDL_Rect messageButton(SDL_Rect panel, int kind) {
+  const int slot[] = {1,2,0};
+  return {panel.x + 39 + 22*slot[kind],panel.y+3,20,20};
+}
+
+int UiGameScreen::messageFilterAt(SDL_Point point) const {
+  for (auto it=entries.rbegin(); it!=entries.rend(); ++it) {
+    if (!it->open || !it->panel || !SDL_PointInRect(&point,&it->rect)) continue;
+    if (it->id != 29) break;
+    for (int k=0;k<3;++k) {
+      auto r=messageButton(it->rect,k);
+      if (SDL_PointInRect(&point,&r)) return k;
+    }
+    break;
+  }
+  return -1;
+}
+
+void UiGameScreen::drawMessageFilters(SDL_Renderer *renderer, SDL_Rect panel) {
+  if (!RenderSettings::drawsUiArt()) return;
+  const SDL_Color tones[]={{255,251,226,255},{104,232,99,255},{255,97,77,255}};
+  int hover=messageFilterAt({mouseX,mouseY});
+  for (int k=0;k<3;++k) {
+    auto r=messageButton(panel,k);
+    auto fill=[&](int x,int y,int w,int h,SDL_Color c) {
+      SDL_Rect box{r.x+10+x,r.y+10+y,w,h};
+      SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,255);
+      ZT_RenderFillRect(renderer,&box);
+    };
+    auto disc=[&](int radius,SDL_Color c) {
+      for (int y=-radius;y<=radius;++y) {
+        int x=int(std::sqrt(double(radius*radius-y*y)));
+        fill(-x,y,2*x+1,1,c);
+      }
+    };
+    const SDL_Color ink{36,38,28,255};
+    disc(9,ink);
+    disc(8,hover==k ? SDL_Color{255,222,115,255} : tones[k]);
+    disc(7,ink);
+    if (messageMask & (1<<k)) {
+      disc(6,tones[k]);
+      for (int i=0;i<4;++i) fill(-4+i,-1+i,2,2,ink);
+      for (int i=0;i<6;++i) fill(-1+i,2-i,2,2,ink);
+    } else {
+      fill(-4,-1,9,2,tones[k]);
+    }
+  }
+}
+
 std::string UiGameScreen::tooltipText() const {
   if (this->dialog.layout || this->mouseX < 0)
     return "";
   SDL_Point p = {this->mouseX, this->mouseY};
+  if (int k=messageFilterAt(p); k>=0) {
+    const char *names[]={"general messages","good news","urgent messages"};
+    return std::string(messageMask & (1<<k) ? "Hide " : "Show ") + names[k];
+  }
   if (Features::manualCrates && isPanelOpen(6) && SDL_PointInRect(&p,&crateButton))
     return "Move to a 1x1 crate. Click a clear tile. Right-click cancels. Use the hand to release.";
   if (isPanelOpen(6) && SDL_PointInRect(&p,&ratingTab)) return "Exhibit suitability - scroll for details";
@@ -3859,6 +3914,18 @@ UiAction UiGameScreen::handleInputs(std::vector<Input> &inputs) {
     }
   }
 
+  if (dragId < 0 && isPanelOpen(29))
+    for (Input &in : inputs) {
+      if (in.type != InputType::POSITIONED || in.event != InputEvent::LEFT_CLICK) continue;
+      int k=messageFilterAt(in.position);
+      if (k<0) continue;
+      messageMask ^= 1<<k;
+      messagesListedSerial = -1;
+      Settings::set("UI","messageListMask",std::to_string(messageMask));
+      if (UiButton::clickSound) UiButton::clickSound();
+      in.type=InputType::NONE;
+      in.event=InputEvent::NONE;
+    }
   // A window dragged by its title (or the original's handle): it follows
   // the mouse once it has moved a few pixels; let go, it stays (with the
   // dragwindows extra, next time too: zoo.ini [Windows])
@@ -5427,6 +5494,7 @@ void UiGameScreen::setupLists() {
         b->onClick = [chosen, i] { *chosen = i; };
       }
   };
+  messageMask = Settings::getInt("UI", "messageListMask", 7) & 7;
   // The Messages button (a toggle with no target) shows the Message List
   // (zoo.exe main_Messages_click 0x4a0399: uiFind(29), shown or hidden;
   // let go, main_Messages_off 0x4a0463 hides it)
@@ -5552,13 +5620,19 @@ void UiGameScreen::refreshLists() {
         // without a mark, then the news, newest first, in its colour; news
         // about something has the crosshair: ui/sharedui/mescros)
         std::string current = this->pausedMessage ? this->resource_manager->getString(400) : std::string();
-        int offset = current.empty() ? 0 : 1;
+        if (!(messageMask & 1)) current.clear();
         if (this->messagesListedSerial != this->messageSerial || current != this->messageListTop) {
           list->clear();
-          if (!current.empty())
+          messageRows.clear();
+          if (!current.empty()) {
             list->addItem(current, SDL_Color{255, 255, 255, 255});
+            messageRows.push_back(-1);
+          }
           static const SDL_Color colours[3] = {{255, 255, 255, 255}, {0, 255, 0, 255}, {255, 0, 0, 255}};
-          for (const LoggedMessage &m : this->messageLog) {
+          for (int i=0;i<static_cast<int>(messageLog.size());++i) {
+            const auto &m=messageLog[i];
+            if (!(messageMask & (1<<(m.kind%3)))) continue;
+            messageRows.push_back(i);
             list->addItem(m.text, "", m.subject != Subject::None ? "ui/sharedui/mescros/mescros" : "");
             list->setItemColor(static_cast<int>(list->getItemCount()) - 1, colours[m.kind % 3]);
           }
@@ -5568,7 +5642,8 @@ void UiGameScreen::refreshLists() {
         }
         // A click on news about something: the view goes there and it's
         // picked (zoo.exe message_MessageList_click 0x618d5c -> 0x47fa78)
-        int pick = list->getSelectedIndex() - offset;
+        int row = list->getSelectedIndex();
+        int pick = row>=0 && row<int(messageRows.size()) ? messageRows[row] : -1;
         if (pick >= 0 && pick < static_cast<int>(this->messageLog.size())) {
           const LoggedMessage &m = this->messageLog[pick];
           list->setSelectedIndex(-1);

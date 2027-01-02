@@ -9230,6 +9230,49 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     SDL_Log("[ViewSave] after one check: cash %.0f", g_sim.cash());
     for (const ZooSim::Month &m : g_sim.history())
       SDL_Log("[ViewSave] month %d/%d donations %.0f total %.0f", m.month + 1, m.year, m.lines[ZooSim::Donations], m.total());
+    if (std::getenv("ZT_MESSAGE_FILTER_CHECK")) {
+      std::ofstream report(outDir+"/filters.txt");
+      if (world->getAnimals().members().empty()) return 1;
+      const auto &a=world->getAnimals().members().front();
+      g_hud->postMessage(a.name+" is hungry.",2,UiGameScreen::Subject::Animal,a.id);
+      g_hud->postMessage("A new animal is available.",1);
+      g_hud->postMessage("Welcome to the zoo.",0);
+      g_hud->setPanelOpen(29,true);
+      std::vector<Input> none;
+      g_hud->handleInputs(none);
+      capture("filters");
+      auto *list=dynamic_cast<UiListBox*>(g_hud->getElementById(7201));
+      if (!list) return 1;
+      auto r=g_hud->getElementById(7200)->getLastRect();
+      report<<r.x<<" "<<r.y<<" rows "<<list->getItemCount()<<std::endl;
+      auto toggle=[&](int bit) {
+        Input in{};
+        in.type=InputType::POSITIONED;
+        in.position={r.x+49+22*(bit==4?0:bit==1?1:2),r.y+13};
+        for (auto ev : {InputEvent::LEFT_CLICK,InputEvent::LEFT_RELEASE}) {
+          in.event=ev;
+          std::vector<Input> events{in};
+          g_hud->handleInputs(events);
+        }
+      };
+      int mask=7;
+      int counts[8]={};
+      for (int next : {7,6,2,3,1,0,4,5,4}) {
+        if (mask!=next) toggle(mask^next);
+        mask=next;
+        counts[mask]=int(list->getItemCount());
+        report<<mask<<" rows "<<counts[mask]<<std::endl;
+      }
+      for (int i=0;i<8;++i)
+        if (counts[i] != ((i&1)?counts[1]:0)+((i&2)?counts[2]:0)+((i&4)?counts[4]:0)) return 1;
+      if (!counts[1] || !counts[2] || !counts[4]) return 1;
+      capture("urgent");
+      list->setSelectedIndex(0);
+      g_hud->handleInputs(none);
+      if (!g_hud->isPanelOpen(6)) return 1;
+      report<<"PASS"<<std::endl;
+      return 0;
+    }
     // ours: ZT_VIEW_GUIDES=<seconds>: the zoo run that long (unpaused, not
     // drawn) and its tour guides followed - each trip, its group and talk -
     // for the side by side with the original (#129); <out>/guides.txt

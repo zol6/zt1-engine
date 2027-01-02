@@ -1160,7 +1160,9 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
         if (std::find(g.visits.begin(),g.visits.end(),std::make_pair(int(o.x),int(o.y)))!=g.visits.end())
           wait += 4.f;
       }
-      if (meal) wait=std::min(wait,urgent ? 14.f : 30.f);
+      // Keep load balancing local. A short counter visit should not
+      // justify a long walk, especially for visitors already in the red.
+      if (meal) wait=std::min(wait*.35f,urgent ? 3.f : 8.f);
       if (need=="trash") wait=0;
       if (seat && need=="energy" && b.typeName!="bench") wait+=4.f;
       for (const auto &[x,y] : doors) if (walkable(x,y)) {
@@ -1200,6 +1202,7 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
         const float toward=std::hypot(g.x-tx,g.y-ty)-std::hypot(shop.x-tx,shop.y-ty);
         pressure+=std::clamp(6.f-.35f*toward,0.f,12.f);
       }
+      pressure=std::min(5.f,pressure*.25f);
       door.wait+=pressure;
       door.lower+=pressure;
     }
@@ -1279,6 +1282,7 @@ bool Guests::seekBuilding(Guest &g, const std::string &need, int radius, bool cr
     if (int(x)==bx && int(y)==by && clearsBenches(index,end.first,end.second,x,y))
       g.path.emplace_back(x,y);
   }
+  g.waitingForCounter=false;
   g.building = best;
   g.slot = bestSlot;
   g.sitStep = -1;
@@ -1405,6 +1409,8 @@ float Guests::priceOf(const PlacedObjects::Object &o, const BuildingInfo &b) con
 // At its door: in for cTimeInside seconds (out of sight if cHideUser),
 // then what it does for them and what they bought
 void Guests::useBuilding(Guest &g) {
+  const bool retried=g.waitingForCounter;
+  g.waitingForCounter=false;
   const auto &objs = this->objects->objects();
   if (g.building < 0 || g.building >= static_cast<int>(objs.size())) {
     g.building = -1;
@@ -1457,6 +1463,12 @@ void Guests::useBuilding(Guest &g) {
             {"users", users}, {"cCapacity", b.capacity}, {"price", price}, {"default", b.price},
             {"cItemExpensive", Original::economy().itemExpensive}, {"commerce", b.commerce ? 1 : 0},
             {"verdict", full ? "full" : tooDear ? "too dear: not in" : "in"});
+    // One short wait outside, without taking a slot or paying twice.
+    if (full && !retried && !g.leaving && (g.need=="food" || g.need=="drink")) {
+      g.waitingForCounter=true;
+      play(g,"stand",2.f);
+      return;
+    }
     if (full || tooDear) {
       // (either way, on its door square (0x4373eb), the building onto its
       // visited list: 0x4a840e)
@@ -1513,7 +1525,9 @@ void Guests::useBuilding(Guest &g) {
     }
   }
   addUser(g, this->objects->all()[g.building], b);
-  play(g, g.need == "energy" ? "stand" : "stand", std::max(0.5f, b.timeInside));
+  const bool quick=(g.need=="food" || g.need=="drink") &&
+      ((b.typeName.size()>=4 && b.typeName.compare(b.typeName.size()-4,4,"stnd")==0) || b.typeName=="vendsoda" || b.typeName=="vendfood");
+  play(g,"stand",std::max(0.5f,b.timeInside*(quick ? .5f : 1.f)));
   if (!b.useSound.empty() && this->sounds && this->useSoundStart)
     this->useSoundStart(g.building); // (0x42ce0a -> 0x42cc1a)
 }
@@ -4304,7 +4318,7 @@ void Guests::tick(Guest &g) {
     // for this same need keeps its way rather than starting it again)
     // Finish the trip instead of alternating between an urgent toilet,
     // a food stand and a drink stand on successive need checks.
-    if (g.state==State::Walking && g.building>=0 && g.pathAt<g.path.size() &&
+    if (g.state==State::Walking && g.building>=0 && (g.waitingForCounter || g.pathAt<g.path.size()) &&
         (g.need=="bathroom" || g.need=="food" || g.need=="drink" ||
          ((g.need=="eat" || g.need=="energy" || g.need=="gift") &&
           value<uiThreshold && std::string(what)!="bathroom"))) return;
@@ -4314,14 +4328,14 @@ void Guests::tick(Guest &g) {
     // Give hunger and thirst a head start for the walk to a counter.
     // Only interrupt a sightseeing trip for a short stop on the way.
     const bool early = (hand==0 || hand==1) && (g.building<0 || g.need=="fun") && value<threshold &&
-                       value>=std::max(1,threshold-9) && g.bathroom<type.bathroomThreshold &&
+                       value>=std::max(1,threshold-16) && g.bathroom<type.bathroomThreshold &&
                        g.tired<type.energyThreshold && (hand==0 || g.hunger<type.hungerThreshold) &&
                        g.thirst<type.thirstThreshold;
     if ((value >= threshold || early) && g.state != State::Using && !goingFor && !g.leaving && g.state != State::Fleeing &&
         !g.puking && g.eatStep == -1 && g.state != State::Water) {
       if (!early) think(g, wantThought);
       const bool seat = std::string(what) == "energy";
-      if (!seekBuilding(g, what, early ? (g.need=="fun" ? 9 : 23) : seat ? this->searchRadius : 1000,!early)) {
+      if (!seekBuilding(g, what, early ? (g.need=="fun" ? 9 : 30) : seat ? this->searchRadius : 1000,!early)) {
         if (early) return;
         if (!this->seekFull && !this->seekNoRoute)
           think(g, noneThought);
@@ -4347,17 +4361,12 @@ void Guests::tick(Guest &g) {
   if (!drinkFirst) checkDrink();
   need(g.energyCheck, type.energyCheck, g.dTired, g.tired, type.energyIncrement, type.energyThreshold, type.maxEnergy,
        type.angryEnergy, kTired, 10093, "energy");
-  // The trash check (zoo.exe 0x43aedc), every cTrashCheck (30) while it isn't
-  // off to a building: cAngryTrashChange (-5) unless it's on its way to a
-  // trash can (+0x24e, its goal, isn't "trash") - every guest, holding
-  // litter or not: unlike its needs, no measure first. Seen live (Play
-  // original): every guest loses 5 each ~2.5 days, oldest lowest. Just done
-  // with something (+0x33e): no countdown and no loss, only the litter
+  // Keep the periodic check, but only penalize actual litter in hand.
   if (g.building < 0 && (g.recheck || --g.trashCheck < 0)) {
     if (!g.recheck) {
       g.trashCheck = type.trashCheck - 1;
-      ZT_STEP("0x43aedc", "Not off to a trash can: unhappier (cAngryTrashChange)", {"dHappy", g.dHappy, g.dHappy + type.angryTrash});
-      g.dHappy += static_cast<float>(type.angryTrash);
+      ZT_STEP("0x43aedc", "Not off to a trash can: unhappier (cAngryTrashChange)", {"dHappy", g.dHappy, g.dHappy + (g.trash ? type.angryTrash : 0)});
+      if (g.trash) g.dHappy += static_cast<float>(type.angryTrash);
     }
     // Rubbish in hand: a bin within cSearchRadius (guestFindTrashCan
     // 0x59d5d3: the nearest 'trash' building, then guestGoToBuilding; a guest
@@ -4980,6 +4989,14 @@ void Guests::update(float seconds, int zooRating, double admission) {
     }
     if (g.animTime < g.playFor)
       continue;
+    if (g.waitingForCounter) {
+      if (g.state==State::Walking && !g.leaving && g.building>=0 &&
+          (g.need=="food" || g.need=="drink")) {
+        useBuilding(g);
+        continue;
+      }
+      g.waitingForCounter=false;
+    }
     // On the water: its ride's next leg, back, out or under (Task82, Task83,
     // Task84, Task7f)
     if (g.state == State::Water) {
@@ -5216,6 +5233,7 @@ int Guests::buildingGone(int index) {
     }
   for (Guest &g : this->list) {
     if (g.building == index) {
+      g.waitingForCounter=false;
       g.building = -1;
       g.need.clear();
       g.path.clear();

@@ -9323,6 +9323,34 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     if (!ok)
       return 1;
     world->getAnimals().takeMessages();
+    if (std::getenv("ZT_SERVICE_CHECK")) {
+      std::ofstream out(outDir+"/stats.txt");
+      auto &gs=world->getGuests();
+      out<<"seconds guests hungry thirsty happiness negative walking remainingTiles"<<std::endl;
+      for(int tick=0;tick<=1800;++tick) {
+        if(tick%300==0) {
+          auto c=gs.census();
+          int negative=0, walking=0;
+          double distance=0;
+          for(const auto &g:gs.guests()) {
+            if(g.x<=-999) continue;
+            negative+=g.happiness<0;
+            if((g.need!="food" && g.need!="drink") || g.pathAt>=g.path.size()) continue;
+            ++walking;
+            float x=g.x,y=g.y;
+            for(size_t j=g.pathAt;j<g.path.size();++j) {
+              auto [u,v]=g.path[j];
+              distance+=std::hypot(u-x,v-y);
+              x=u; y=v;
+            }
+          }
+          out<<tick/10<<" "<<c.guests<<" "<<c.hungry<<" "<<c.thirsty<<" "<<c.happiness<<" "
+             <<negative<<" "<<walking<<" "<<distance/std::max(1,walking)<<std::endl;
+        }
+        if(tick<1800) gs.update(0.1f,80,10);
+      }
+      return 0;
+    }
     // ours: ZT_VIEW_RESAVE=<file>: the loaded zoo saved again (the original's
     // load of a zoo this engine wrote from one of its own)
     if (const char *again = std::getenv("ZT_VIEW_RESAVE"))

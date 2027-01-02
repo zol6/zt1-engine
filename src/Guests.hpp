@@ -219,6 +219,7 @@ public:
     // A building it's going to or in (an index into the placed objects),
     // for which need ("food", "drink", "bathroom", "energy", "trash")
     int building = -1;
+    bool waitingForCounter = false; // transient, like the route to the door
     int showTank = -1, showStand = -1, showSeat = -1, showRating = 0;
     float showDoorX = 0, showDoorY = 0, showZ = 0, showExit = 0, showExitLength = 0;
     // Seated in a grandstand: a trick's set (bGoodTrick ...) running line

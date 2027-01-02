@@ -1,3 +1,46 @@
+if (std::getenv("ZT_CANOPY_CHECK")) {
+  std::ofstream out(outDir+"/canopy.txt");
+  auto &a=world->getAnimals();
+  auto &f=world->getFences();
+  auto &map=world->getMap();
+  auto &objs=world->objectsMutable();
+  if (a.members().empty()) return 1;
+  auto &m=a.mutableMembers().front();
+  // Disposable fixture: reuse existing exhibit geometry, never save it.
+  struct Example { const char *species; int area, plant, minimum; };
+  for (auto test : {Example{"tiger",196,7014,12}, {"wtiger",196,7014,8},
+                    {"leopard",196,7057,7}, {"cloulep",196,7014,9},
+                    {"chimp",275,7015,25}, {"gorilla",275,7015,19}, {"baboon",275,7057,10}}) {
+    auto *item=ItemCatalog::get().findName(test.plant);
+    m.type=a.typeOfFile(std::string("animals/")+test.species+".ai");
+    if (!item || m.type<0) return 2;
+    m.exhibit=-1; m.escaped=false; m.boxed=false;
+    for (const auto &ex:f.exhibits()) if (int(ex.tiles.size())==test.area) {m.exhibit=ex.id; break;}
+    if (m.exhibit<0) return 3;
+    for(int i=int(objs.objects().size())-1;i>=0;--i) {
+      auto &o=objs.objects()[i];
+      if (!o.fence && f.exhibitAt(int(o.x),int(o.y))==m.exhibit &&
+          PlacedObjects::fileOf(o).find("/foliage/")!=std::string::npos) objs.remove(i);
+    }
+    int planted=0;
+    for (auto [x,y]:f.exhibit(m.exhibit)->tiles) {
+      float d=test.plant==7014?.25f:.5f;
+      if(world->objectFit(item->file,x+d,y+d,0)!=Fences::Fit::Ok || !objs.add(item->file,x+d,y+d,0)) continue;
+      if (++planted<test.minimum-1) continue;
+      a.markDirty();
+      a.suitability(m.id,map,f);
+      const auto *r=a.habitatRating(m);
+      if (!r) return 4;
+      out<<test.species<<" "<<item->name<<" "<<planted<<" tiles "<<r->plantTiles<<" bonus "<<r->canopyBonus
+         <<" target "<<r->plantMin<<"-"<<r->plantMax<<" trees "<<r->trees<<std::endl;
+      if ((r->trees==100)!=(planted==test.minimum)) return 5;
+      if (planted==test.minimum) break;
+    }
+    if (planted!=test.minimum) return 6;
+  }
+  out<<"PASS"<<std::endl;
+  return 0;
+}
 if (std::getenv("ZT_HABITAT_COVERAGE")) {
   std::ofstream out(outDir+"/coverage.txt");
   auto &a=world->getAnimals();
@@ -17,7 +60,7 @@ if (std::getenv("ZT_HABITAT_COVERAGE")) {
     a.markDirty();
     int score=a.suitability(m.id,map,f);
     const auto r=*a.habitatRating(m);
-    out<<m.name<<" "<<score<<" raw "<<r.score<<" plants "<<r.plantTiles<<" target "<<r.plantMin<<"-"<<r.plantMax
+    out<<m.name<<" "<<score<<" raw "<<r.score<<" plants "<<r.plantTiles<<" bonus "<<r.canopyBonus<<" target "<<r.plantMin<<"-"<<r.plantMax
        <<" trees "<<r.trees<<" objects "<<r.objects<<" missing "<<r.noShelter<<"/"<<r.noToy<<std::endl;
     return r;
   };
@@ -52,9 +95,14 @@ if (std::getenv("ZT_HABITAT_COVERAGE")) {
     for(auto [x,y]:tiles) {
       float d=id==7057?.5f:.25f;
       if(!add(id,x+d,y+d)) continue;
-      if(++n<8) continue;
+      ++n;
+      const int multiplier=id==7057?4:id==7058?3:1;
+      if(n<8 && n!=2 && n!=3 && n!=4) continue;
       auto r=rating(*elephant);
-      if((r.trees==100)!=(n>=9 && n<=11) || (n>=9 && r.objects!=base.objects)) return 5;
+      const int effective=std::max(n,std::min(10,n*multiplier));
+      if (r.plantTiles!=n || r.plantTiles+r.canopyBonus!=effective ||
+          (r.trees==100)!=(effective>=9 && effective<=11) ||
+          (effective>=9 && r.objects!=base.objects)) return 5;
       if(n==12) break;
     }
     if(n!=12) return 6;

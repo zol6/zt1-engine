@@ -4639,6 +4639,26 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
     };
     return at(o.habitat) + at(o.nameId);
   };
+  // Effective canopy in tiles. The original plant height is mostly
+  // identical across species, so keep the size classes explicit.
+  auto canopy = [](int nameId) {
+    switch (nameId) {
+      case 7057: case 7065: // baobab, kapok
+        return 4;
+      case 7000: case 7005: case 7006: case 7009: case 7011: case 7012:
+      case 7013: case 7014: case 7017: case 7023: case 7024: case 7028:
+      case 7030: case 7056: case 7058: case 7066: case 7067: case 7068:
+      case 7069: case 7072: case 7077: // large trees, including mangrove
+        return 3;
+      case 7001: case 7004: case 7007: case 7008: case 7010: case 7015:
+      case 7016: case 7018: case 7019: case 7020: case 7021: case 7022:
+      case 7025: case 7026: case 7029: case 7033: case 7035: case 7042:
+      case 7063: case 7064: case 7070: case 7071: case 7074: case 7075:
+      case 7076: // small trees and large shrubs
+        return 2;
+      default: return 1; // small bushes, grasses, unknown plants
+    }
+  };
   // Check usable entrances and species before allocating shared capacity.
   auto accepts = [](const ObjectInfo &o, const Type &t, const Member *m) {
     for (const auto &slot : o.slots) {
@@ -4703,7 +4723,7 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
       }
     }
     int suitableRocks=0;
-    int foliageTiles = 0, rockSlots = 0, pooTiles = 0;
+    int foliageTiles = 0, canopyTiles = 0, rockSlots = 0, pooTiles = 0;
     float hills = 0;
     int lowest = 1 << 30, highest = -(1 << 30);
     double heightSum = 0, heightSquares = 0;
@@ -4718,7 +4738,8 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
         terrain=part->salt?10:9;
       if (!map.isPath(tx, ty) && terrain < 18)
         r.count[terrain]++;
-      bool foliage = false, poo = false;
+      int tileCanopy = 0;
+      bool poo = false;
       auto slots = slotsOfTile.find({tx, ty});
       if (slots != slotsOfTile.end())
         for (int k : slots->second) {
@@ -4736,12 +4757,14 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
             rockSlots++;
           if (v >= 0) {
             if (o.info->foliage)
-              foliage = true;
+              tileCanopy = std::max(tileCanopy, canopy(o.info->nameId));
           } else if (o.info->nameId) {
             disliked[o.info->nameId] = v;
           }
         }
-      foliageTiles += foliage ? 1 : 0;
+      // Overlapping plants share one tile; only the largest canopy counts.
+      foliageTiles += tileCanopy > 0;
+      canopyTiles += tileCanopy;
       pooTiles += poo ? 1 : 0;
       // Its slope, and (not confirmed) each cliff edge to more of the exhibit
       int lo = 1 << 30, hi = -(1 << 30);
@@ -4809,7 +4832,10 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
       r.plantTiles=foliageTiles;
       r.plantMin=target-target/10;
       r.plantMax=std::min(N,target+target/10);
-      const int outside=std::max({0,r.plantMin-foliageTiles,foliageTiles-r.plantMax});
+      // Fill a deficit only. Real ground cover still determines excess.
+      r.canopyBonus=std::min(canopyTiles-foliageTiles,std::max(0,target-foliageTiles));
+      r.foliage=(foliageTiles+r.canopyBonus)*100.f/N;
+      const int outside=std::max({0,r.plantMin-(foliageTiles+r.canopyBonus),foliageTiles-r.plantMax});
       r.trees=100.f-8.f*std::min(50.f,100.f*outside/N);
     }
     // Shelters and toys
@@ -4853,7 +4879,7 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
         weights+=weight;
         points+=weight*std::clamp(float(have)/need,0.f,1.f);
       };
-      include(35,foliageTiles,r.plantMin);
+      include(35,foliageTiles+r.canopyBonus,r.plantMin);
       if (t.rockPref>0) include(20,suitableRocks,std::max(1,int(std::lround(4.0*N*t.rockPref/100))));
       const int animals=population[kind];
       if (t.needShelter) include(25,animals-r.noShelter,animals);

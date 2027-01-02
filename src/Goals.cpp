@@ -319,6 +319,45 @@ void Goals::update(float seconds) {
     return;
   this->clock = 0;
   this->evaluateAll();
+  if (!heldByPopup && !outcome) warnAtRisk();
+}
+
+// Only observe completed evaluation rounds, never save restoration or UI probes.
+void Goals::warnAtRisk() {
+  if (!rm || !hooks.months || !hooks.riskMessage || durationMonths <= 0) return;
+  const int month = hooks.months();
+  const int left = durationMonths - month + 1;
+  if (left <= 0) return;
+  const int days = hooks.daysLeftInMonth ? hooks.daysLeftInMonth() : 31;
+  const int stage = left == 1 ? (days <= 7 ? 3 : 2) : left <= 3 ? 1 : 0;
+  auto visit = [&](auto &&self, const Node &n) -> void {
+    if (n.optional) return;
+    if (n.kind) {
+      for (const auto &child : n.children) {
+        self(self, child);
+        if (n.kind == 2 && nodeState(child) != 1) break;
+      }
+      return;
+    }
+    auto &g = goals[n.goal];
+    if (g.hidden || !g.text || g.optional || g.file != scnPath) return;
+    const bool lost = g.previouslyMet && g.state == 0;
+    g.previouslyMet = g.state == 1 || g.state == 3;
+    if (g.state != 0 || (stage <= g.warnedStage && (!lost || g.warnedMonth == month))) return;
+    const auto objective = format(g.text,g.value,g.arga,g.argb);
+    if (objective.empty()) return;
+    std::string message = lost ? "Scenario at risk - goal no longer met. " : "Scenario at risk - ";
+    if (stage == 3) message += std::to_string(days) + (days == 1 ? " day left. " : " days left. ");
+    else if (stage == 2) message += "Final month. ";
+    else if (stage == 1) message += "Final " + std::to_string(left) + " months. ";
+    message += objective;
+    if (g.rulea >= 1 && g.rulea <= 4 && hooks.measure && (!hooks.measures || hooks.measures(g)))
+      message += " Current: " + std::to_string(hooks.measure(g)) + ".";
+    hooks.riskMessage(message);
+    g.warnedStage = stage;
+    g.warnedMonth = month;
+  };
+  for (const auto &root : roots) visit(visit,root);
 }
 
 // goalsCheckTick 0x435a48 (not once it's over, +0x30, which

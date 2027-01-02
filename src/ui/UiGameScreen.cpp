@@ -5616,6 +5616,7 @@ void UiGameScreen::refreshLists() {
         break;
       if (UiListBox *list = dynamic_cast<UiListBox *>(e.layout->getElementById(7201)))
       {
+        list->setWrapped(true);
         // (measured: "The game is paused." first while it is, white and
         // without a mark, then the news, newest first, in its colour; news
         // about something has the crosshair: ui/sharedui/mescros)

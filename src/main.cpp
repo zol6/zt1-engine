@@ -4114,6 +4114,12 @@ static void setupGoals(ResourceManager *rm) {
   };
   // (the game manager's month count, as the rules': monthsPlayed)
   h.months = []() { return monthsPlayed(); };
+  h.daysLeftInMonth = []() {
+    return ZooSim::daysInMonth(g_sim.month(),g_sim.year()) - g_sim.dayOfMonth() + 1;
+  };
+  h.riskMessage = [](const std::string &text) {
+    if (g_hud) g_hud->postMessage(text,2);
+  };
   h.available = [](int kind, const std::vector<int> &ids, bool on) {
     bool changed = false;
     for (const CatalogItem &item : ItemCatalog::get().all()) {
@@ -9236,6 +9242,47 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     SDL_Log("[ViewSave] after one check: cash %.0f", g_sim.cash());
     for (const ZooSim::Month &m : g_sim.history())
       SDL_Log("[ViewSave] month %d/%d donations %.0f total %.0f", m.month + 1, m.year, m.lines[ZooSim::Donations], m.total());
+    if (std::getenv("ZT_RISK_CHECK")) {
+      std::ofstream out(outDir+"/risk.txt");
+      Goals test;
+      Goals::Hooks hooks;
+      int month=1, days=30, happiness=90, warnings=0;
+      hooks.months=[&]{return month;};
+      hooks.daysLeftInMonth=[&]{return days;};
+      hooks.measure=[&](const Goals::Goal &g){return g.rulea==1 && g.ruleb==0 ? happiness : 0;};
+      hooks.riskMessage=[&](const std::string &text){
+        ++warnings;
+        out<<month<<" "<<days<<" "<<text<<std::endl;
+        g_goals.getHooks().riskMessage(text);
+      };
+      test.setHooks(hooks);
+      test.load(rm,"scenario/scn03/scn03.scn");
+      test.update(2);
+      if(warnings || test.durationMonths!=6) return 81;
+      happiness=72;
+      test.update(2);
+      if(warnings!=1) return 82;
+      happiness=90; test.update(2);
+      happiness=72; test.update(2);
+      if(warnings!=1) return 83;
+      month=4; test.update(2); test.update(2);
+      if(warnings!=3) return 84;
+      month=6; test.update(2);
+      if(warnings!=5) return 85;
+      days=7; test.update(2); test.update(2);
+      if(warnings!=7) return 86;
+      g_hud->setPanelOpen(29,true);
+      std::vector<Input> none;
+      g_hud->handleInputs(none);
+      capture("warnings");
+      month=7; test.update(2);
+      if(warnings!=7 || test.outcome!=2) return 87;
+      test.load(rm,"scenario/freeform.scn");
+      test.update(2);
+      if(warnings!=7) return 88;
+      out<<"PASS"<<std::endl;
+      return 0;
+    }
     if (std::getenv("ZT_PREVENTION_CHECK")) {
       std::ofstream out(outDir+"/prevention.txt");
       auto &research=Research::get();

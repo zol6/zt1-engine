@@ -30,6 +30,9 @@ public:
     // (kept by our saves before composites and extragoals patterns were
     // read: a goal of a file named outright, not a composite's)
     bool legacy = false;
+    // Notification state only, reset on loading a zoo.
+    bool previouslyMet = false;
+    int warnedStage = 0, warnedMonth = -1;
   };
   // The goal tree (zoo.exe makeGoal 0x58e066): a goal, or a composite of
   // child= goals - rtype 1 (0x59364c, class 0x6352f8) all of them, rtype 2
@@ -86,6 +89,8 @@ public:
     std::function<void(int stringId, int nameId)> messageAbout;
     // The months played (the game manager's month + year * 12, 0x42425d)
     std::function<int()> months;
+    std::function<int()> daysLeftInMonth;
+    std::function<void(const std::string &)> riskMessage;
     // The scenario over (allGoalsMet 0x48a726): 1 won, 2 lost
     std::function<void(int outcome)> ended;
     // goalFire 5 (0x5a17a8): an animal of that species (cNameID) and subtype
@@ -201,6 +206,7 @@ private:
   void updateNode(Node &n);
   int nodeState(const Node &n) const;
   void checkDeadline();
+  void warnAtRisk();
   int topState(int i) const;
   void updateTop(int i);
   Hooks hooks;

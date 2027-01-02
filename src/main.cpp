@@ -541,6 +541,49 @@ static void drawOptions(SDL_Renderer *renderer, ResourceManager *rm, UiOptions *
   drawUiScaled(renderer, rm, t, [&](SDL_Renderer *r) { options->draw(r, &screen); });
 }
 
+namespace ScenarioTime {
+static int factor = 1;
+static bool visible = false;
+static constexpr int values[] = {1,2,3,5,0};
+static constexpr SDL_Rect buttons[] = {{85,254,73,25},{159,254,39,25},{199,254,39,25},{239,254,39,25},{279,254,82,25}};
+static void draw(SDL_Renderer *r, ResourceManager *rm) {
+  if (!visible) return;
+  auto paint=[&](SDL_Rect rect,SDL_Color colour) {
+    if (!RenderSettings::drawsUiArt()) return;
+    SDL_SetRenderDrawColor(r,colour.r,colour.g,colour.b,255);
+    ZT_RenderFillRect(r,&rect);
+  };
+  const SDL_Color dark{28,48,38,255}, gold{255,218,87,255}, cream{255,244,197,255};
+  auto label=[&](SDL_Rect rect,const char *name,SDL_Color colour) {
+    if (!RenderSettings::drawsUiText()) return;
+    auto *tex=rm->getStringTexture(r,7002,name,colour,7003,false);
+    if (!tex) return;
+    int w=0,h=0;
+    rm->getTextSize(tex,&w,&h);
+    SDL_Rect dst{rect.x+(rect.w-w)/2,rect.y+(rect.h-h)/2,w,h};
+    ZT_RenderCopy(r,tex,nullptr,&dst);
+  };
+  paint({15,251,349,31},dark);
+  label({15,254,70,25},"Duration",gold);
+  const char *names[]={"Original","2x","3x","5x","Unlimited"};
+  for(int i=0;i<5;++i) {
+    bool active=factor==values[i];
+    auto b=buttons[i];
+    paint(b,active?gold:SDL_Color{116,146,101,255});
+    paint({b.x+1,b.y+1,b.w-2,b.h-2},active?SDL_Color{244,210,119,255}:SDL_Color{58,83,60,255});
+    label(b,names[i],active?dark:cream);
+  }
+}
+static bool click(const Input &in) {
+  if(!visible || in.type!=InputType::POSITIONED || in.event!=InputEvent::LEFT_CLICK) return false;
+  for(int i=0;i<5;++i) if(SDL_PointInRect(&in.position,&buttons[i])) {
+    factor=values[i];
+    return true;
+  }
+  return false;
+}
+}
+
 static void drawLayoutCentered(SDL_Renderer *renderer, UiLayout *layout,
                                ResourceManager *rm) {
   UiTransform t = getUiTransform(renderer);
@@ -552,6 +595,7 @@ static void drawLayoutCentered(SDL_Renderer *renderer, UiLayout *layout,
     SDL_SetRenderViewport(r, &viewport);
     SDL_Rect layoutRect = {0, 0, UI_LAYOUT_W, UI_LAYOUT_H};
     layout->draw(r, &layoutRect);
+    if(g_currentState==LayoutState::SCENARIO_SELECT) ScenarioTime::draw(r,rm);
     SDL_SetRenderViewport(r, nullptr);
   });
 }
@@ -3286,6 +3330,7 @@ static void updateScenarioDetails(UiLayout *layout,
   if (!g_scenarioListBox)
     return;
 
+  ScenarioTime::visible=false;
   // The Play button (50008) is enabled only for a scenario that is open
   // (zoo.exe scenario_ScenarioList_click 0x58e9bb: slot 0x6c disables it
   // first, then scenarioIsOpen 0x58eb28 of the row chosen enables it, 0x68)
@@ -3461,6 +3506,8 @@ static void updateScenarioDetails(UiLayout *layout,
       {
         Goals page;
         page.load(resourceManager, scenario->scenarioPath);
+        ScenarioTime::visible=!isLocked && page.originalMonths>0;
+        if(ScenarioTime::visible) page.setDurationFactor(ScenarioTime::factor);
         const std::vector<Goals::Line> lines = page.lines();
         objList->setWrapped(!lines.empty());
         for (const Goals::Line &line : lines)
@@ -4725,6 +4772,7 @@ static bool gameLoad(ResourceManager *rm, const std::string &given = "") {
   createHud(rm, g_world, g_currentStartingCash);
   g_currentMapPath = mapPath;
   startGoals(rm, goalsPath, true);
+  g_goals.setDurationFactor(savedGoals.durationFactor);
   g_sim = std::move(savedBooks);
   g_hud->setZooInfo(restoredInfo);
   if (goalsPath.size() >= 4 && SDL_strcasecmp(goalsPath.c_str() + goalsPath.size() - 4, ".scn") == 0)
@@ -5030,7 +5078,7 @@ int runFinanceChecks(World &,UiGameScreen &,ZooSim &,ResourceManager *,const std
 // zoo.exe scenarioStart 0x4c998b): its map, its money (the .scn's [start]
 // setcash - not the freeform spinner's), its economy file and its goals,
 // whose [start] triggers= fire then
-static bool startScenario(ResourceManager *rm, const ScenarioInfo &info) {
+static bool startScenario(ResourceManager *rm, const ScenarioInfo &info, int factor = 1) {
   const bool loaded = g_world->loadScenario(info.scenarioPath);
   // (a save names it: "scenario:" and its .scn)
   g_currentMapPath = "scenario:" + info.scenarioPath;
@@ -5123,6 +5171,7 @@ static bool startScenario(ResourceManager *rm, const ScenarioInfo &info) {
   }
   applyScenarioEconomy(rm, info.scenarioPath);
   startGoals(rm, info.scenarioPath);
+  g_goals.setDurationFactor(factor);
   return loaded;
 }
 
@@ -9183,6 +9232,52 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     std::string line = std::string(what) + (ok ? " ok" : " FAILED");
     note(line.c_str());
   };
+  if (std::getenv("ZT_DURATION_CHECK")) {
+    std::ofstream report(outDir+"/duration.txt");
+    int idx=0;
+    const ScenarioInfo *pick=nullptr;
+    while ((pick=sm->getScenario(idx)) && pick->scenarioPath.find("scn03")==std::string::npos) ++idx;
+    if (!pick) return 1;
+    auto *menu=new UiLayout(rm->getIniReader(getLayoutPath(rm,"scenario.lyt")),rm);
+    populateScenarioList(menu,sm);
+    g_currentState=LayoutState::SCENARIO_SELECT;
+    g_scenarioListBox->setSelectedIndex(idx);
+    updateScenarioDetails(menu,sm,rm);
+    for (int i=0;i<5;++i) {
+      Input in{};
+      in.type=InputType::POSITIONED;
+      in.event=InputEvent::LEFT_CLICK;
+      in.position={ScenarioTime::buttons[i].x+5,260};
+      if (!ScenarioTime::click(in) || ScenarioTime::factor!=ScenarioTime::values[i]) return 2;
+      updateScenarioDetails(menu,sm,rm);
+      report<<"button "<<ScenarioTime::factor<<std::endl;
+    }
+    drawLayoutCentered(renderer,menu,rm);
+    SDL_RenderPresent(renderer);
+    drawLayoutCentered(renderer,menu,rm);
+    if(auto *shot=SDL_RenderReadPixels(renderer,nullptr)) {
+      SDL_SaveBMP(shot,(outDir+"/duration.bmp").c_str());
+      SDL_DestroySurface(shot);
+    }
+    g_currentState=LayoutState::GAME_LOOP;
+    delete menu;
+    g_scenarioListBox=nullptr;
+    g_scenarioMap=nullptr;
+    g_scenarioDescText=nullptr;
+    if(!startScenario(rm,*pick,2)) return 3;
+    report<<"start "<<g_goals.durationMonths<<std::endl;
+    if(g_goals.durationMonths!=12) return 4;
+    for(int f : {2,0,1,3,5}) {
+      g_goals.setDurationFactor(f);
+      for(auto ext : {".zt1save",".zoo"}) {
+        auto file=outDir+"/timed"+ext;
+        if(!gameSave(file)||!gameLoad(rm,file)) return 5;
+        report<<ext<<" "<<f<<" "<<g_goals.durationMonths<<std::endl;
+        if(g_goals.durationMonths!=6*f || g_goals.durationFactor!=f) return 6;
+      }
+    }
+    return 0;
+  }
   // ZT_SCENARIO_PAGE=<part of a scenario's path, "scn03"; "scn03:12" also
   // plays 12 checks of its goals first>: that scenario started as from the
   // menu, its page (zooinfo4.lyt) opened and shown - the name, the story and
@@ -16981,6 +17076,12 @@ int main(int argc, char *argv[]) {
     } else if (layout) {
       std::vector<Input> layoutInputs = inputs;
       mapInputsToLayout(layoutInputs, getUiTransform(window.renderer));
+      if (g_currentState == LayoutState::SCENARIO_SELECT)
+        for (auto &in : layoutInputs) if (ScenarioTime::click(in)) {
+          updateScenarioDetails(layout,g_scenarioManager,&resource_manager);
+          in.type=InputType::NONE;
+          in.event=InputEvent::NONE;
+        }
       action = layout->handleInputs(layoutInputs);
     } else if (g_currentState == LayoutState::GAME_LOOP && g_hud) {
       action = gameInputs(window.renderer, &resource_manager, inputs);
@@ -17110,6 +17211,7 @@ int main(int argc, char *argv[]) {
           getLayoutPath(&resource_manager, "scenario.lyt"));
       layout = new UiLayout(lyt_reader, &resource_manager);
       g_currentState = LayoutState::SCENARIO_SELECT;
+      ScenarioTime::factor=1;
       // (what's open and done, as zoo.ini [scenario] has it now)
       g_scenarioManager->syncWithDatabase();
       populateScenarioList(layout, g_scenarioManager);
@@ -17227,7 +17329,7 @@ int main(int argc, char *argv[]) {
         const ScenarioInfo *info = g_scenarioManager->getScenario(idx);
         if (info && !info->isLocked) {
           SDL_Log("Starting Scenario: %s", info->name.c_str());
-          startScenario(&resource_manager, *info);
+          startScenario(&resource_manager, *info, ScenarioTime::visible ? ScenarioTime::factor : 1);
           SaveGame::setLastFile(""); // (zoo.exe 0x4c9bc9)
 
           delete layout;

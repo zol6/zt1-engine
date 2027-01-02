@@ -159,6 +159,8 @@ public:
   // The scenario's time limit ([duration] nummonths, ScenarioGoal::ctor
   // 0x58e218): none (0) met at once; -1 never over
   int durationMonths = 0;
+  int originalMonths = 0, durationFactor = 1;
+  bool setDurationFactor(int factor);
   int durationState = 1;
   // The outcome, once every goal's settled (allGoalsMet 0x48a726, its
   // +0x30): 0 playing, 1 won, 2 lost

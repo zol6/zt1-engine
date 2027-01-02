@@ -63,6 +63,8 @@ std::vector<std::string> extraFiles(ResourceManager *rm, const std::string &entr
 void Goals::clear() {
   this->goals.clear();
   this->roots.clear();
+  originalMonths = 0;
+  durationFactor = 1;
   this->durationMonths = 0;
   this->durationState = 1;
   this->nameId = this->durationText = 0;
@@ -93,7 +95,7 @@ void Goals::load(ResourceManager *rm, const std::string &scnPath, bool resume) {
   this->scnPath = scnPath;
   // The scenario's own goal first: its time limit (ScenarioGoal::ctor
   // 0x58e218: [duration] nummonths; none, 0, is met at once)
-  this->durationMonths = num(scn, "duration", "nummonths");
+  originalMonths = this->durationMonths = num(scn, "duration", "nummonths");
   this->durationState = this->durationMonths == 0 ? 1 : 0;
   // (the page's name and story, the three state icons, and the time limit's
   // line: its text and icon)
@@ -220,6 +222,16 @@ void Goals::addLines(const Node &n, std::vector<Line> &out) const {
   out.push_back({this->format(g.text, g.value, g.arga, g.argb), this->icons[icon]});
 }
 
+bool Goals::setDurationFactor(int factor) {
+  if (factor != 0 && factor != 1 && factor != 2 && factor != 3 && factor != 5) return false;
+  if (originalMonths <= 0 || originalMonths > 2147483647 / 5) return factor == 1;
+  durationFactor = factor;
+  durationMonths = originalMonths * factor;
+  // Zero satisfies just the deadline, so meeting the objectives can still win.
+  durationState = factor == 0 ? 1 : 0;
+  return true;
+}
+
 std::vector<Goals::Line> Goals::lines() const {
   std::vector<Line> out;
   if (!this->rm || this->scnPath.empty())
@@ -228,7 +240,7 @@ std::vector<Goals::Line> Goals::lines() const {
   // [duration] text with nummonths, slot 0x14 0x4f0484, and its own icon,
   // slot 0x18 0x4f0488)
   if (this->durationText)
-    out.push_back({this->format(this->durationText, this->durationMonths, 0, 0), this->durationIcon});
+    out.push_back({durationFactor == 0 ? "Time limit: Unlimited" : this->format(this->durationText, this->durationMonths, 0, 0), this->durationIcon});
   for (const Node &n : this->roots)
     this->addLines(n, out);
   return out;

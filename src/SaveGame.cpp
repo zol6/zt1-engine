@@ -38,7 +38,7 @@
 namespace {
 constexpr uint32_t kMagic = 0x5A543153; // "S1TZ"
 constexpr uint32_t kMapMagic = 0x504D3153; // "S1MP": a map design (saveMap)
-constexpr uint32_t kVersion = 33; // 33: closed relocation crates. // 32: animal ages and memorial records. // 31: keeper food placement date/time. // 30: animals' breath and its check's countdown. // 29: the guests' name counter (Guest N). // 28: animals' fence-test countdowns (a hatched dinosaur's never runs out). // 27: what the goals made available or not (the types' flags). // 26: every staff member's work (keepers' visits, chases, tours and their followers, running from a predator, the helicopter's flight, the set it's playing), its look-for-a-hunter countdown, DRT bases' facing. // 25: the rename cheats' names used once only. // 24: maintenance workers' jobs (their work, its target, route and destination). // 23: DRT bases' recoveries. // 22: guests attacked by a predator. // 21: the flyers in flight, their spawn clock and special days' marks; rubble pieces' groups and types. // 20: guests' visited lists as tiles and their visit counts. // 19: each month's guests in the zoo (books row 25). // 18: guests' recent-species lists. // 17: tank filters' built and serviced days and months in operation. // 16: buildings' opening day (openedDay). // 15: animals' mates, mothers and fathers. // 14: file-based guest favourites and recent exhibits. // 12: imported identity, facing, inventory and status/check timers. // 11: retain tranquilized animals across save/load. // 9: filter definition paths persist per placed filter. // (7: before tanks kept the ground they sank from; 1: before visitors and exhibit books; 2: research progress whole; 3: no shared tank walls; 4: tank walls in height units; 5: no view turn; 6: tank walls in half units)
+constexpr uint32_t kVersion = 34; // 34: custom scenario duration. // 33: closed relocation crates. // 32: animal ages and memorial records. // 31: keeper food placement date/time. // 30: animals' breath and its check's countdown. // 29: the guests' name counter (Guest N). // 28: animals' fence-test countdowns (a hatched dinosaur's never runs out). // 27: what the goals made available or not (the types' flags). // 26: every staff member's work (keepers' visits, chases, tours and their followers, running from a predator, the helicopter's flight, the set it's playing), its look-for-a-hunter countdown, DRT bases' facing. // 25: the rename cheats' names used once only. // 24: maintenance workers' jobs (their work, its target, route and destination). // 23: DRT bases' recoveries. // 22: guests attacked by a predator. // 21: the flyers in flight, their spawn clock and special days' marks; rubble pieces' groups and types. // 20: guests' visited lists as tiles and their visit counts. // 19: each month's guests in the zoo (books row 25). // 18: guests' recent-species lists. // 17: tank filters' built and serviced days and months in operation. // 16: buildings' opening day (openedDay). // 15: animals' mates, mothers and fathers. // 14: file-based guest favourites and recent exhibits. // 12: imported identity, facing, inventory and status/check timers. // 11: retain tranquilized animals across save/load. // 9: filter definition paths persist per placed filter. // (7: before tanks kept the ground they sank from; 1: before visitors and exhibit books; 2: research progress whole; 3: no shared tank walls; 4: tank walls in height units; 5: no view turn; 6: tank walls in half units)
 
 // A little binary writer and reader: numbers as they are, strings with
 // their length, vectors with their count
@@ -2074,7 +2074,8 @@ bool SaveGame::save(const std::string &path, World &world, ZooSim &sim, UiGameSc
   // Keep the earlier native format when no manual crate needs persistence.
   const bool hasStored = std::any_of(world.animals.list.begin(),world.animals.list.end(),
                                      [](const auto &m){return m.stored;});
-  o.raw(hasStored ? kVersion : uint32_t(32));
+  const int durationFactor = goals ? goals->durationFactor : 1;
+  o.raw(durationFactor != 1 ? kVersion : hasStored ? uint32_t(33) : uint32_t(32));
   // The world snapshot below contains all terrain, paths, boundaries and
   // placed objects. A converted original save must not depend on the user's
   // original .zoo still existing at the same absolute file path.
@@ -2323,6 +2324,7 @@ bool SaveGame::save(const std::string &path, World &world, ZooSim &sim, UiGameSc
     for (int a : awards)
       o.raw(a);
   }
+  if (durationFactor != 1) o.raw(durationFactor);
   // The way the view's turned (its camera above is for that turn)
   o.raw(world.worldRenderer.getRotation());
   o.str(world.shows.snapshot());
@@ -2820,6 +2822,10 @@ bool SaveGame::load(const std::string &path, World &world, ZooSim &sim, UiGameSc
       SaveGame::goals->awards = awards;
       hud.setAwards(awards);
     }
+  }
+  if (version >= 34 && !i.bad) {
+    const int factor = i.raw<int>();
+    if (i.bad || (goals && !goals->setDurationFactor(factor))) return false;
   }
   if (version >= 6 && !i.bad) {
     int turn = i.raw<int>();

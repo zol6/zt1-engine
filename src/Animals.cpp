@@ -4692,6 +4692,9 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
     float objectSum = extraObjects[kind];
     int foliageTiles = 0, rockSlots = 0, pooTiles = 0;
     float hills = 0;
+    int lowest = 1 << 30, highest = -(1 << 30);
+    double heightSum = 0, heightSquares = 0;
+    int samples = 0;
     std::map<int, int> disliked;
     for (auto [tx, ty] : ex->tiles) {
       const MapTile *tile = map.getTile(tx, ty);
@@ -4730,6 +4733,12 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
         hi = std::max(hi, static_cast<int>(tile->cornerHeight[c]));
       }
       hills += static_cast<float>(hi - lo);
+      lowest = std::min(lowest, lo);
+      highest = std::max(highest, hi);
+      const double mid = (lo + hi) * 0.5;
+      heightSum += mid;
+      heightSquares += mid * mid;
+      ++samples;
       const int d[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
       for (auto &dd : d) {
         int nx = tx + dd[0], ny = ty + dd[1];
@@ -4762,6 +4771,19 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
     r.foliage = foliageTiles * 100.0f / N;
     r.rockShare = rockSlots * 100.0f / (4 * N);
     r.hills = hills * 50.0f / N;
+    // A broad hillside can meet part of the species' elevation requirement.
+    // Limit isolated spikes by the spread of tile heights. Absolute altitude
+    // has no effect, and existing excess steepness still counts against it.
+    if (samples > 1 && r.hills < t.elevationPref && highest > lowest) {
+      const double mean = heightSum / samples;
+      const double deviation = std::sqrt(std::max(0.0, heightSquares / samples - mean * mean));
+      const float relief = std::min(float(highest - lowest), float(4 * deviation));
+      const float credit = std::min(35.f, relief * 5.f);
+      r.hills = std::min(float(t.elevationPref), r.hills + credit);
+      if (std::getenv("ZT_GOAL_RATINGS"))
+        SDL_Log("[Relief] %s range %d effective %.2f base %.2f adjusted %.2f target %d",
+                t.key.c_str(), highest-lowest, relief, hills * 50.f / N, r.hills, int(t.elevationPref));
+    }
     r.trees = std::min(100 - 8 * std::clamp(std::fabs(r.foliage - t.treePref), 0.0f, 50.0f), 100.0f);
     r.rocks = std::min(100 - 6 * std::clamp(std::fabs(r.rockShare - t.rockPref), 0.0f, 50.0f), 100.0f);
     r.elevation = std::min(100 - std::clamp(std::fabs(r.hills - t.elevationPref), 0.0f, 50.0f), 100.0f);

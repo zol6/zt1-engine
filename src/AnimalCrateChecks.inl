@@ -1,3 +1,30 @@
+    if(std::getenv("ZT_DURATION_CRATES")) {
+      std::ofstream out(outDir+"/results.txt");
+      const auto original=world->getAnimals().members();
+      if(original.empty()) return 1;
+      const int initial=g_goals.durationFactor;
+      out<<"loaded "<<original.size()<<" duration "<<initial<<std::endl;
+      for(int factor:{initial,1,0,2,-12}) for(bool stored:{false,true}) {
+        if(!g_goals.setDurationFactor(factor)) return 2;
+        auto &m=g_world->getAnimals().mutableMembers().back();
+        m.stored=stored;
+        m.boxed=stored || original.back().boxed;
+        for(auto ext:{".zt1save",".zoo"}) {
+          auto path=outDir+"/case"+std::to_string(factor)+(stored?"-held":"-free")+ext;
+          if(!gameSave(path) || !gameLoad(rm,path)) return 3;
+          const auto &now=g_world->getAnimals().members();
+          if(now.size()!=original.size() || g_goals.durationFactor!=factor) return 4;
+          for(size_t j=0;j<now.size();++j) {
+            const auto &a=now[j], &b=original[j];
+            if(a.id!=b.id || a.name!=b.name || a.type!=b.type || a.mother!=b.mother ||
+               a.father!=b.father || a.ageSeconds!=b.ageSeconds ||
+               a.stored!=(j+1==now.size()?stored:b.stored) || (a.stored && !a.boxed)) return 5;
+          }
+          out<<"PASS "<<factor<<" "<<stored<<" "<<ext<<std::endl;
+        }
+      }
+      return 0;
+    }
     if(std::getenv("ZT_CRATE_CHECKS")) {
       std::ofstream log(outDir+"/crate.txt");
       auto check=[&](bool ok,const char *label) {

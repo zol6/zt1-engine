@@ -2075,7 +2075,8 @@ bool SaveGame::save(const std::string &path, World &world, ZooSim &sim, UiGameSc
   const bool hasStored = std::any_of(world.animals.list.begin(),world.animals.list.end(),
                                      [](const auto &m){return m.stored;});
   const int durationFactor = goals ? goals->durationFactor : 1;
-  o.raw(durationFactor != 1 ? kVersion : hasStored ? uint32_t(33) : uint32_t(32));
+  const uint32_t version = durationFactor != 1 ? kVersion : hasStored ? 33u : 32u;
+  o.raw(version);
   // The world snapshot below contains all terrain, paths, boundaries and
   // placed objects. A converted original save must not depend on the user's
   // original .zoo still existing at the same absolute file path.
@@ -2180,7 +2181,7 @@ bool SaveGame::save(const std::string &path, World &world, ZooSim &sim, UiGameSc
     o.raw(m.zapCheck);
     o.raw(m.breath); o.raw(m.breathCheck);
     o.raw(m.ageSeconds); o.raw(m.ageEstimated);
-    if(hasStored) o.raw(m.stored);
+    if(version>=33) o.raw(m.stored);
   }
   o.raw(an.nextId);
   o.raw(static_cast<uint32_t>(an.archive.size()));
@@ -2324,7 +2325,7 @@ bool SaveGame::save(const std::string &path, World &world, ZooSim &sim, UiGameSc
     for (int a : awards)
       o.raw(a);
   }
-  if (durationFactor != 1) o.raw(durationFactor);
+  if (version >= 34) o.raw(durationFactor);
   // The way the view's turned (its camera above is for that turn)
   o.raw(world.worldRenderer.getRotation());
   o.str(world.shows.snapshot());
@@ -2409,6 +2410,32 @@ std::string SaveGame::mapOf(const std::string &path) {
   if (i.raw<uint32_t>() != kMagic || i.raw<uint32_t>() > kVersion)
     return "";
   return i.str();
+}
+
+// Early v34 writers omitted every stored flag when no animal was in
+// manual storage. Probe once at the first flag, on a private cursor.
+// Prefer the documented layout whenever both alignments are plausible.
+static bool v34AnimalBoundary(In probe, bool more, int id, const Animals &animals) {
+  if (more) return animals.typeOfFile(probe.str()) >= 0 && !probe.bad;
+  // A single animal is followed by the next ID, memorials, species
+  // counters, simulation clock and staff roster, not another filename.
+  const int next = probe.raw<int>();
+  if (next <= id) return false;
+  for (auto n=probe.count(1000000,25); n && !probe.bad; --n) {
+    const int dead=probe.raw<int>();
+    if (dead<0 || dead>=next || dead==id) return false;
+    probe.raw<int>(); probe.raw<int>();
+    probe.str(); probe.str(); probe.str();
+    if (probe.raw<uint8_t>()>1) return false;
+  }
+  for (auto n=probe.count(1000000,8); n && !probe.bad; --n) {
+    if (animals.typeOfFile(probe.str())<0) return false;
+    probe.raw<int>();
+  }
+  if (!std::isfinite(probe.raw<double>())) return false;
+  const auto staff=probe.count();
+  if (staff && probe.str().empty()) return false;
+  return !probe.bad;
 }
 
 bool SaveGame::load(const std::string &path, World &world, ZooSim &sim, UiGameScreen &hud) {
@@ -2556,7 +2583,9 @@ bool SaveGame::load(const std::string &path, World &world, ZooSim &sim, UiGameSc
   // Animals
   Animals &an = world.animals;
   an.clear();
-  for (uint32_t n = i.count(); n > 0 && !i.bad; n--) {
+  bool storedFlags = version>=33;
+  const uint32_t animalCount=i.count();
+  for (uint32_t n=animalCount; n>0 && !i.bad; --n) {
     Animals::Member m;
     const auto animalFile = i.str();
     m.type = an.typeOfFile(animalFile);
@@ -2603,7 +2632,20 @@ bool SaveGame::load(const std::string &path, World &world, ZooSim &sim, UiGameSc
     }
     if(version>=32) {
       i.get(m.ageSeconds); i.get(m.ageEstimated);
-      if(version>=33) { i.get(m.stored); if(m.stored && !m.boxed) return false; }
+      if (version==34 && n==animalCount && !i.bad) {
+        In standard=i;
+        const auto flag=standard.raw<uint8_t>();
+        if ((flag>1 || (flag && !m.boxed) || !v34AnimalBoundary(standard,n>1,m.id,an)) &&
+            v34AnimalBoundary(i,n>1,m.id,an)) {
+          storedFlags=false;
+          SDL_Log("[Save] Recovered legacy v34 animal records without crate flags");
+        }
+      }
+      if (storedFlags) {
+        const auto flag=i.raw<uint8_t>();
+        if (flag>1 || (flag && !m.boxed)) return false;
+        m.stored=flag!=0;
+      }
       if(!std::isfinite(m.ageSeconds) || m.ageSeconds<0) return false;
     } else if(m.type>=0 && !m.egg) {
       m.ageEstimated=true;

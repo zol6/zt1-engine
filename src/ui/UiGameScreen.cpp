@@ -6105,15 +6105,23 @@ void UiGameScreen::showBuilding(int id) {
     this->shownHighCost = hi;
     if (UiButton *up = dynamic_cast<UiButton *>(z->getElementById(4557)))
       up->onClick = [this, hi] {
-        if (PlacedObjects::Object *b = this->objects->byId(this->shownBuilding))
-          if(!this->shows || !this->shows->setStandAdmission(b->id,b->price+Original::priceStep))
-            b->price = std::min({b->price + Original::priceStep, Original::economy().buildingUseCostMax, hi});
+        if (auto *b = this->objects->byId(this->shownBuilding)) {
+          const bool jump = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+          const float next = b->price + Original::priceStep;
+          if (shows && shows->setStandAdmission(b->id, jump ? shows->settings.admissionMax : next)) return;
+          const float limit = std::min(Original::economy().buildingUseCostMax, hi);
+          b->price = jump ? limit : std::min(next, limit);
+        }
       };
     if (UiButton *dn = dynamic_cast<UiButton *>(z->getElementById(4556)))
       dn->onClick = [this, lo] {
-        if (PlacedObjects::Object *b = this->objects->byId(this->shownBuilding))
-          if(!this->shows || !this->shows->setStandAdmission(b->id,b->price-Original::priceStep))
-            b->price = std::max({b->price - Original::priceStep, 0.0f, lo});
+        if (auto *b = this->objects->byId(this->shownBuilding)) {
+          const bool jump = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+          const float next = b->price - Original::priceStep;
+          if (shows && shows->setStandAdmission(b->id, jump ? shows->settings.admissionMin : next)) return;
+          const float limit = std::max(0.0f, lo);
+          b->price = jump ? limit : std::max(next, limit);
+        }
       };
   }
   if(commerce)if(auto *price=dynamic_cast<UiText*>(z->getElementById(4555))) {

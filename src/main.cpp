@@ -9323,6 +9323,29 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     if (!ok)
       return 1;
     world->getAnimals().takeMessages();
+    if (std::getenv("ZT_PRICE_CHECK")) {
+      std::ofstream out(outDir+"/stats.txt");
+      for (const auto &o:world->getObjects().objects()) {
+        if (o.typeName!="hdogstnd") continue;
+        g_hud->showBuilding(o.id);
+        capture("price_arrows");
+        const auto mods=SDL_GetModState();
+        auto press=[&](SDL_Keymod key,int button,float expected) {
+          SDL_SetModState(key);
+          click(button);
+          out<<button<<" "<<o.price<<" expected "<<expected<<std::endl;
+          return std::fabs(o.price-expected)<.001f;
+        };
+        float low=std::max(0.f,g_hud->shownLowCost);
+        float high=std::min(Original::economy().buildingUseCostMax,g_hud->shownHighCost);
+        bool ok=high>low && press(SDL_KMOD_LSHIFT,4557,high) &&
+            press(SDL_KMOD_RSHIFT,4556,low) && press(SDL_KMOD_NONE,4557,low+Original::priceStep) &&
+            press(SDL_KMOD_NONE,4556,low);
+        SDL_SetModState(mods);
+        return ok ? 0 : 1;
+      }
+      return 2;
+    }
     if (std::getenv("ZT_SERVICE_CHECK")) {
       std::ofstream out(outDir+"/stats.txt");
       auto &gs=world->getGuests();

@@ -7579,11 +7579,32 @@ void UiGameScreen::refreshExhibits() {
   if (auto *list = dynamic_cast<UiListBox *>(element(4326))) {
     using Row = ExhibitRow;
     std::vector<Row> rows;
+    struct Counts {
+      int male=0, female=0;
+      void add(bool isFemale) { ++(isFemale ? female : male); }
+      std::string ratio() const { return std::to_string(male)+" : "+std::to_string(female); }
+    } total;
+    std::map<int, Counts> species;
     if (this->animals)
       for (const auto &m : this->animals->members())
-        if (m.exhibit == id && !m.escaped && !m.boxed)
+        if (m.exhibit == id && !m.escaped && !m.boxed) {
+          if (!m.egg) {
+            total.add(m.female);
+            species[m.type].add(m.female);
+          }
           rows.push_back({Row::Animal, m.id, m.name, this->animals->types()[m.type].listIcon(m.female)});
+        }
     std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return animalNameLess(a.name, b.name); });
+    std::vector<Row> summary;
+    summary.push_back({Row::Heading, -2, "Male " + total.ratio() + " Female", ""});
+    if (species.size()>1) {
+      for (const auto &[kind, count] : species) {
+        const auto &t=this->animals->types()[kind];
+        const auto name=t.displayName.empty() ? this->resource_manager->getString(t.nameId) : t.displayName;
+        summary.push_back({Row::Heading, -2, count.ratio()+"  "+name, ""});
+      }
+    }
+    rows.insert(rows.begin(),summary.begin(),summary.end());
     std::stable_sort(assigned.begin(), assigned.end(), [](auto a, auto b) { return a->name < b->name; });
     rows.push_back({Row::Heading, -1, "Assigned staff (" + std::to_string(assigned.size()) + ")", ""});
     for (auto *m : assigned)
@@ -7604,7 +7625,9 @@ void UiGameScreen::refreshExhibits() {
         else
           list->addItem(r.name, "", r.icon);
         if (r.kind == Row::Heading) {
-          if (assigned.empty())
+          if (r.id == -2)
+            list->setItemColor(int(list->getItemCount()) - 1, {255, 222, 125, 255});
+          else if (assigned.empty())
             list->setItemDisabled(list->getItemCount() - 1, true);
           else
             list->setItemColor(int(list->getItemCount()) - 1, {255, 222, 125, 255});
@@ -7618,7 +7641,7 @@ void UiGameScreen::refreshExhibits() {
     if (pick != this->litExhibitRow && pick >= 0 && pick < int(this->exhibitRows.size())) {
       const Row row = this->exhibitRows[pick];
       if (row.kind == Row::Heading) {
-        list->setScrollPosition(pick + 1);
+        if (row.id == -1) list->setScrollPosition(pick + 1);
         list->setSelectedIndex(lit);
       } else {
         this->litExhibitRow = pick;

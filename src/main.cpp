@@ -9323,6 +9323,39 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     if (!ok)
       return 1;
     world->getAnimals().takeMessages();
+    if (std::getenv("ZT_RATIO_CHECK")) {
+      std::ofstream out(outDir+"/stats.txt");
+      int pen=-1,kind=-1;
+      auto &animals=world->getAnimals().mutableMembers();
+      for (auto &m:animals) if(m.exhibit>=0 && !m.boxed && !m.escaped && !m.egg) {
+        pen=m.exhibit; kind=m.type; break;
+      }
+      if(pen<0) return 1;
+      g_hud->showExhibit(pen);
+      capture("before_ratio");
+      click(4311);
+      capture("ratio");
+      auto *list=dynamic_cast<UiListBox*>(g_hud->getElementById(4326));
+      if(!list) return 2;
+      auto checkRatio=[&]() {
+        int males=0,females=0;
+        for(const auto &m:animals) if(m.exhibit==pen && !m.boxed && !m.escaped && !m.egg)
+          ++(m.female ? females : males);
+        list->setSelectedIndex(0);
+        auto label=list->getSelectedText();
+        out<<label<<" expected "<<males<<" "<<females<<std::endl;
+        list->setSelectedIndex(-1);
+        return label=="Male "+std::to_string(males)+" : "+std::to_string(females)+" Female";
+      };
+      if(!checkRatio()) return 3;
+      for(auto &m:animals) if(m.type!=kind && !m.boxed && !m.escaped && !m.egg && m.exhibit!=pen) {
+        m.exhibit=pen;
+        break;
+      }
+      g_hud->showExhibit(pen);
+      capture("mixed");
+      return checkRatio()?0:4;
+    }
     if (std::getenv("ZT_PRICE_CHECK")) {
       std::ofstream out(outDir+"/stats.txt");
       for (const auto &o:world->getObjects().objects()) {

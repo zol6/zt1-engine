@@ -8,6 +8,7 @@
 #include <functional>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 #include "../ItemCatalog.hpp"
 #include "../Research.hpp"
@@ -908,6 +909,34 @@ bool UiGameScreen::selectBuyItem(int panel, const std::string &file) {
   }
   return false;
 }
+
+// Compare digit runs without converting them to a fixed-width integer.
+static constexpr bool animalNameLess(std::string_view a, std::string_view b) {
+  auto digit = [](char c) { return c >= '0' && c <= '9'; };
+  size_t i = 0, j = 0;
+  while (i < a.size() && j < b.size()) {
+    if (digit(a[i]) && digit(b[j])) {
+      const auto beginA = i, beginB = j;
+      while (i < a.size() && a[i] == '0') ++i;
+      while (j < b.size() && b[j] == '0') ++j;
+      const auto firstA = i, firstB = j;
+      while (i < a.size() && digit(a[i])) ++i;
+      while (j < b.size() && digit(b[j])) ++j;
+      if (i - firstA != j - firstB) return i - firstA < j - firstB;
+      const int cmp = a.substr(firstA, i - firstA).compare(b.substr(firstB, j - firstB));
+      if (cmp) return cmp < 0;
+      if (i - beginA != j - beginB) return i - beginA < j - beginB;
+    } else {
+      if (a[i] != b[j]) return static_cast<unsigned char>(a[i]) < static_cast<unsigned char>(b[j]);
+      ++i;
+      ++j;
+    }
+  }
+  return i == a.size() && j < b.size();
+}
+static_assert(animalNameLess("Lion 1", "Lion 2") && animalNameLess("Lion 2", "Lion 11"));
+static_assert(animalNameLess("Lion 02", "Lion 10") && animalNameLess("Lion 99", "Lion 100"));
+static_assert(animalNameLess("A2 B9", "A2 B10") && !animalNameLess("Zebra", "Zebra"));
 
 // zoo.exe's comparators for the columns (0x616dcf visitors, 0x616e09 months,
 // 0x5a4fa8 profit, 0x5a5244 profit a month: each one's flag, [0x63bbc4 +
@@ -5706,7 +5735,7 @@ void UiGameScreen::refreshLists() {
       if (sx != sy)
         return sx < sy;
       if (x->name != y->name)
-        return x->name < y->name;
+        return animalNameLess(x->name, y->name);
       return a < b;
     });
     text(z, 3835, this->resource_manager->getString(kAnimalNames[this->animalFilter]));
@@ -7554,7 +7583,7 @@ void UiGameScreen::refreshExhibits() {
       for (const auto &m : this->animals->members())
         if (m.exhibit == id && !m.escaped && !m.boxed)
           rows.push_back({Row::Animal, m.id, m.name, this->animals->types()[m.type].listIcon(m.female)});
-    std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.name < b.name; });
+    std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return animalNameLess(a.name, b.name); });
     std::stable_sort(assigned.begin(), assigned.end(), [](auto a, auto b) { return a->name < b->name; });
     rows.push_back({Row::Heading, -1, "Assigned staff (" + std::to_string(assigned.size()) + ")", ""});
     for (auto *m : assigned)

@@ -6861,6 +6861,8 @@ void UiGameScreen::drawFamily(SDL_Renderer *renderer, SDL_Rect panel) {
         for(const auto &tile:terraform.terrains) if(tile.type==k && !tile.name.empty()) name=tile.name;
         detail(name,t.compatTerrain[k]<0?"Avoid":ratio(r->pct[k],t.compatTerrain[k]));
       }
+      detail("Plant tiles",std::to_string(r->plantTiles)+" / "+std::to_string(r->plantMin)+
+             (r->plantMax==r->plantMin ? "" : "-"+std::to_string(r->plantMax)));
       detail("Foliage",ratio(r->foliage,t.treePref));
       detail("Rocks",ratio(r->rockShare,t.rockPref));
       detail("Elevation",ratio(r->hills,t.elevationPref));

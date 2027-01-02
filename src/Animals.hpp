@@ -520,6 +520,7 @@ public:
     float terrain = 0, objects = 0, trees = 0, rocks = 0, elevation = 0, shelters = 0, toys = 0;
     float score = 0;   // the suitability, before it's shown as 0-100
     float compat = 0;  // what it thinks of the other kinds of animal there
+    int plantTiles = 0, plantMin = 0, plantMax = 0;
     int count[18] = {};
     float pct[18] = {};
     float foliage = 0, rockShare = 0, hills = 0; // as compared with its preferences

@@ -4639,6 +4639,16 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
     };
     return at(o.habitat) + at(o.nameId);
   };
+  // Check usable entrances and species before allocating shared capacity.
+  auto accepts = [](const ObjectInfo &o, const Type &t, const Member *m) {
+    for (const auto &slot : o.slots) {
+      if (slot.isReturn || slot.capacity <= 0 || slot.entrances.empty()) continue;
+      if (m && slot.filter.find(m->baby ? 'y' : m->female ? 'f' : 'm') != std::string::npos) continue;
+      if (slot.ids.empty() || std::find(slot.ids.begin(), slot.ids.end(), t.nameId) != slot.ids.end())
+        return true;
+    }
+    return false;
+  };
   // Shelters and toys are claimed animal by animal (as they come)
   std::vector<int> shelterRoom(buildings.size()), toyRoom(buildings.size());
   for (size_t i = 0; i < buildings.size(); i++) {
@@ -4648,7 +4658,7 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
   }
   std::map<int, float> extraObjects;
   std::map<int, int> noShelter, noToy;
-  std::map<int, int> housed, population;
+  std::map<int, int> population;
   for (const Member *m : here) {
     const Type &t = this->typeList[m->type];
     ++population[m->type];
@@ -4659,21 +4669,9 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
       for (size_t i = 0; i < buildings.size(); i++) {
         const Placed &b = placed[buildings[i]];
         int v = value(t, *b.info);
-        extraObjects[m->type] += std::trunc(v * 100.0f / b.area);
+        if (ex->tank) extraObjects[m->type] += std::trunc(v * 100.0f / b.area);
         if (v >= 0 && needs && room[i] > 0) {
-          // Count assigned places, not buildings. A neutral object that
-          // cannot actually seat this species does not earn furnishing credit.
-          if (pass == 0 && !ex->tank && v > 0) {
-            const char ageSex = m->baby ? 'y' : m->female ? 'f' : 'm';
-            for (const auto &slot : b.info->slots) {
-              if (slot.isReturn || slot.capacity <= 0 || slot.entrances.empty() ||
-                  slot.filter.find(ageSex) != std::string::npos) continue;
-              if (!slot.ids.empty() && std::find(slot.ids.begin(), slot.ids.end(), t.nameId) == slot.ids.end())
-                continue;
-              ++housed[m->type];
-              break;
-            }
-          }
+          if (!ex->tank && !accepts(*b.info,t,m)) continue;
           room[i]--;
           claimed = true;
           break;
@@ -4690,6 +4688,21 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
     const Type &t = this->typeList[kind];
     Rating r;
     float objectSum = extraObjects[kind];
+    // An incompatible building serving a different resident is neutral.
+    std::set<const ObjectInfo *> otherSpecies;
+    if (!ex->tank && kinds.size()>1) for (int k : buildings) {
+      const auto &o=*placed[k].info;
+      if (accepts(o,t,nullptr)) continue;
+      for (const auto *resident : here) {
+        const auto &other=typeList[resident->type];
+        if (resident->type!=kind && accepts(o,other,resident) && value(other,o)>=0 &&
+            ((o.shelter && other.needShelter) || (o.toy>0 && other.needToys))) {
+          otherSpecies.insert(&o);
+          break;
+        }
+      }
+    }
+    int suitableRocks=0;
     int foliageTiles = 0, rockSlots = 0, pooTiles = 0;
     float hills = 0;
     int lowest = 1 << 30, highest = -(1 << 30);
@@ -4711,7 +4724,11 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
         for (int k : slots->second) {
           const Placed &o = placed[k];
           int v = value(t, *o.info);
-          objectSum += std::trunc(v * 100.0f / o.area);
+          if (otherSpecies.count(o.info)) continue;
+          // Land earns credit from coverage and capacity, never item count.
+          // Keep the original footprint-based deductions for disliked items.
+          if (ex->tank || v<0) objectSum += std::trunc(v * 100.0f / o.area);
+          if (o.info->rock && v>=0) ++suitableRocks;
           if (o.info->stink)
             poo = true;
           // Coverage is physical. Species preferences still affect objectSum.
@@ -4760,13 +4777,11 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
       }
     }
     r.terrain = std::min(r.terrain, 100.0f);
-    // Objects
-    // (measured 2026-11-21: a land's objects score with a pool joined divides by
-    // the land's own tiles, not the joined group's - a bear's -69.3 with an ice
-    // cave on a 296-tile land, 360 with the pool; the other scores use the group)
-    r.objects = std::min(objectSum / (100.0f * std::max(1.0f, ev.tiles * 0.025f)), 100.0f);
-    if (r.objects < 0)
-      r.objects *= 50;
+    const float objectPoints=objectSum/(100.0f*std::max(1.0f,ev.tiles*0.025f));
+    if (ex->tank) {
+      r.objects=std::min(objectPoints,100.f);
+      if (r.objects<0) r.objects*=50;
+    }
     // Trees, rocks, hills
     r.foliage = foliageTiles * 100.0f / N;
     r.rockShare = rockSlots * 100.0f / (4 * N);
@@ -4787,29 +4802,26 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
     r.trees = std::min(100 - 8 * std::clamp(std::fabs(r.foliage - t.treePref), 0.0f, 50.0f), 100.0f);
     r.rocks = std::min(100 - 6 * std::clamp(std::fabs(r.rockShare - t.rockPref), 0.0f, 50.0f), 100.0f);
     r.elevation = std::min(100 - std::clamp(std::fabs(r.hills - t.elevationPref), 0.0f, 50.0f), 100.0f);
-    // One credit in Objects, worth up to three final points. For species
-    // living outdoors use the four natural components (60 points total),
-    // scaling from zero at 30 to full credit at 50. Never stack both.
-    if (!ex->tank && r.objects > 0) {
-      float credit = 0;
-      if (!t.needShelter) {
-        const float habitat = .3f*r.terrain + .1f*(r.trees+r.rocks+r.elevation);
-        credit = std::clamp((habitat-30.f)/20.f, 0.f, 1.f);
-      } else if (housed[kind] > 0) {
-        credit = float(housed[kind]) / population.at(kind);
-      }
-      r.objects += credit * std::min({15.f, r.objects, (100.f-r.objects)*.5f});
+    if (!ex->tank) {
+      // Round the target to whole tiles first. A 3% preference on 323
+      // tiles is 10, with 9 through 11 equally good.
+      const int target=t.treePref>0 ? std::max(1,int(std::lround(N*t.treePref/100.0))) : 0;
+      r.plantTiles=foliageTiles;
+      r.plantMin=target-target/10;
+      r.plantMax=std::min(N,target+target/10);
+      const int outside=std::max({0,r.plantMin-foliageTiles,foliageTiles-r.plantMax});
+      r.trees=100.f-8.f*std::min(50.f,100.f*outside/N);
     }
     // Shelters and toys
     r.noShelter = noShelter[kind];
     r.noToy = noToy[kind];
     for (size_t i = 0; i < buildings.size(); i++) {
       const ObjectInfo &o = *placed[buildings[i]].info;
-      if (value(t, o) < 0)
+      if (value(t, o) < 0 || (!ex->tank && !accepts(o,t,nullptr)))
         continue;
-      if (o.shelter && o.capacity > 0 && shelterRoom[i] == o.capacity)
+      if ((ex->tank || t.needShelter) && o.shelter && o.capacity > 0 && shelterRoom[i] == o.capacity)
         r.unusedShelters++;
-      if (o.toy > 0 && toyRoom[i] == o.toy)
+      if ((ex->tank || t.needToys) && o.toy > 0 && toyRoom[i] == o.toy)
         r.unusedToys++;
     }
     float pen = 0;
@@ -4817,7 +4829,7 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
       if (r.noShelter >= 4 && r.noShelter <= 6)
         pen = 15.0f * r.noShelter;
       else if (r.noShelter > 6)
-        pen = 100.0f * totalNoShelter - 600;
+        pen = 100.0f * (ex->tank ? totalNoShelter : r.noShelter) - 600;
     } else if (r.unusedShelters >= 1) {
       pen = r.unusedShelters > 2 ? 50.0f * r.unusedShelters + 100 : 0;
       if (r.unusedShelters > 3)
@@ -4834,6 +4846,20 @@ void Animals::evaluateOne(int exhibit, const WorldMap &map, const Fences &fences
         pen *= r.unusedToys - 2;
     }
     r.toys = std::min(100 - pen, 100.0f);
+    if (!ex->tank) {
+      float points=0, weights=0;
+      auto include=[&](int weight,int have,int need) {
+        if (need<=0) return;
+        weights+=weight;
+        points+=weight*std::clamp(float(have)/need,0.f,1.f);
+      };
+      include(35,foliageTiles,r.plantMin);
+      if (t.rockPref>0) include(20,suitableRocks,std::max(1,int(std::lround(4.0*N*t.rockPref/100))));
+      const int animals=population[kind];
+      if (t.needShelter) include(25,animals-r.noShelter,animals);
+      if (t.needToys) include(20,animals-r.noToy,animals);
+      r.objects=std::clamp((weights>0 ? 100.f*points/weights : 100.f)+objectPoints,0.f,100.f);
+    }
     // (zoo.exe 0x415dd7 sums the record's parts through its getters: terrain
     // 0x4160ec x0.3, objects 0x415a41 x0.2, trees 0x415ada, rocks 0x415b73,
     // elevation 0x415c0c, shelters 0x415ca5, toys 0x415d3e, each x0.1)
@@ -6397,7 +6423,7 @@ std::vector<std::pair<std::string, bool>> Animals::advice(int id, const WorldMap
   // (one needing land, in a tank alone: its tree, rock and hill wants aren't
   // asked - 0x445f8b)
   if (!r->noLand) {
-    prefs(12, r->foliage, t.treePref, 4, 8);
+    if (r->tank || r->trees<100) prefs(12, r->foliage, t.treePref, 4, 8);
     prefs(17, r->hills, t.elevationPref, 10, 20);
     prefs(19, r->rockShare, t.rockPref, 4, 8);
   }

@@ -1,3 +1,76 @@
+if (std::getenv("ZT_HABITAT_COVERAGE")) {
+  std::ofstream out(outDir+"/coverage.txt");
+  auto &a=world->getAnimals();
+  auto &f=world->getFences();
+  auto &objects=world->objectsMutable();
+  auto &map=world->getMap();
+  auto &members=a.mutableMembers();
+  auto animal=[&](int name) {
+    return std::find_if(members.begin(),members.end(),[&](const auto &m){
+      return m.exhibit>=0 && a.types()[m.type].nameId==name;
+    });
+  };
+  auto elephant=animal(5000), giraffe=animal(5033);
+  if(elephant==members.end() || giraffe==members.end()) return 1;
+  const int pen=elephant->exhibit;
+  auto rating=[&](const auto &m) {
+    a.markDirty();
+    int score=a.suitability(m.id,map,f);
+    const auto r=*a.habitatRating(m);
+    out<<m.name<<" "<<score<<" raw "<<r.score<<" plants "<<r.plantTiles<<" target "<<r.plantMin<<"-"<<r.plantMax
+       <<" trees "<<r.trees<<" objects "<<r.objects<<" missing "<<r.noShelter<<"/"<<r.noToy<<std::endl;
+    return r;
+  };
+  auto base=rating(*elephant);
+  if(base.plantMin!=9 || base.plantMax!=11 || base.plantTiles!=19 || base.trees>=100) return 2;
+  const int old=giraffe->exhibit;
+  giraffe->exhibit=pen;
+  auto add=[&](int id,float x,float y) {
+    auto *item=ItemCatalog::get().findName(id);
+    return item && world->objectFit(item->file,x,y,0)==Fences::Fit::Ok && objects.add(item->file,x,y,0);
+  };
+  auto tiles=f.exhibit(pen)->tiles;
+  bool built=false;
+  for(auto [x,y]:tiles) {
+    if(!tiles.count({x-1,y-1}) || !tiles.count({x+1,y+1})) continue;
+    if(add(8118,x+.5f,y+.5f)) {built=true;break;}
+  }
+  if(!built || rating(*elephant).objects!=base.objects || rating(*giraffe).noShelter!=0) return 3;
+  objects.remove(int(objects.objects().size())-1);
+  if(rating(*giraffe).noShelter!=1) return 4;
+  giraffe->exhibit=old;
+  auto clearPlants=[&]() {
+    for(int j=int(objects.objects().size())-1;j>=0;--j) {
+      auto &o=objects.objects()[j];
+      if(!o.fence && f.exhibitAt(int(o.x),int(o.y))==pen &&
+          (o.typeName=="bush1" || o.typeName=="umbacac" || o.typeName=="baobob")) objects.remove(j);
+    }
+  };
+  for(int id:{7048,7058,7057}) {
+    clearPlants();
+    int n=0;
+    for(auto [x,y]:tiles) {
+      float d=id==7057?.5f:.25f;
+      if(!add(id,x+d,y+d)) continue;
+      if(++n<8) continue;
+      auto r=rating(*elephant);
+      if((r.trees==100)!=(n>=9 && n<=11) || (n>=9 && r.objects!=base.objects)) return 5;
+      if(n==12) break;
+    }
+    if(n!=12) return 6;
+  }
+  clearPlants();
+  int n=0;
+  for(auto [x,y]:tiles) {
+    if(world->getIndex().blocked(x,y) || !add(7048,x+.25f,y+.25f)) continue;
+    if(!add(7048,x+.75f,y+.25f) || !add(7048,x+.25f,y+.75f) || !add(7048,x+.75f,y+.75f)) return 7;
+    if(++n==10) break;
+  }
+  auto dense=rating(*elephant);
+  if(n!=10 || dense.plantTiles!=10 || dense.trees!=100 || dense.objects!=base.objects) return 8;
+  out<<"PASS"<<std::endl;
+  return 0;
+}
 if(std::getenv("ZT_RATING_CHECKS")) {
   std::ofstream out(outDir+"/rating.txt");
   auto &a=world->getAnimals();

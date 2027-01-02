@@ -168,6 +168,24 @@ void Research::build(ResourceManager *rm, const std::vector<std::string> &entrie
           category.programs.push_back(p);
         }
       }
+      // Keep old save indices intact and respect scenario-specific trees.
+      for (size_t i=0; i<category.programs.size(); ++i) {
+        if (category.programs[i].nameId != antibiotics) continue;
+        const auto base = category.programs[i];
+        for (int level : {2,3}) {
+          ResearchProgram p;
+          p.nameId = level == 2 ? advancedVet : vaccination;
+          p.name = level == 2 ? "Advanced Veterinary Care" : "Preventive Vaccination";
+          p.file = "zt1/prevention/" + std::to_string(p.nameId);
+          p.icon = base.icon;
+          p.order = base.order + level - 1;
+          p.cost = (base.cost > 0 ? base.cost : 60.f) * level;
+          p.effect = 4;
+          p.effectVal[0] = 3;
+          category.programs.push_back(p);
+        }
+        break;
+      }
       branch.categories.push_back(category);
       delete c;
     }
@@ -237,6 +255,14 @@ void Research::configureSecrets(bool enabled) {
 // while the zoo can't buy it yet; a house's exhibit, or training for a kind
 // of staff, once the zoo has that house or staff
 bool Research::canResearch(const ResearchProgram &program) const {
+  if (program.nameId == advancedVet || program.nameId == vaccination) {
+    const int required = program.nameId == advancedVet ? antibiotics : advancedVet;
+    for (const auto &branch : list)
+      for (const auto &category : branch.categories)
+        for (const auto &p : category.programs)
+          if (p.nameId == required && (p.done || p.cost <= 0)) return true;
+    return false;
+  }
   const CatalogItem *target =
       program.target ? ItemCatalog::get().findName(program.target) : nullptr;
   if (program.file.rfind("zt1/secrets/", 0) == 0)
@@ -272,7 +298,7 @@ Research::Tick Research::advance(float seconds, const std::function<bool(int bra
       // and runs 0x5b09f6 either way, so unchecking the category being
       // researched moves research at the next tick, not at the click)
       if (!p || b.currentCategory >= (int)b.enabled.size() || !b.enabled[b.currentCategory] ||
-          (b.categories[b.currentCategory].nameId == secretsId && !canResearch(*p))) {
+          ((b.categories[b.currentCategory].nameId == secretsId || prevention(p->nameId)) && !canResearch(*p))) {
         this->pick(b);
         continue;
       }

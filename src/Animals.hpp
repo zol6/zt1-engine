@@ -52,6 +52,8 @@ class Animals {
 public:
   // Shared with the Lab checker: unsupported steps cannot be mistaken for handled ones.
   enum class Command { Unknown, EndTrick, Play, PlayWithSound, PlayTime, PlayPingPong, PlayReverse, Halt, SetBase, KeepControl, Die, PlaySet, PlaySetTank, PlaySetProb, PlaySetTerrain, Walk, Move, Run, Trot, MoveWithSound, MoveReverse, FaceTowardFood, Hatch, Dustball, EnterBuilding, ExitBuilding, CaughtPrey, FaceTowardTarget, PlayStopAtEnd, TargetBuilding, PlaySpecial };
+  // Derived from completed research on every load. Not a saved stat.
+  int illnessPrevention = 0;
   static Command behaviorCommand(const std::string &name);
   struct Step;
   // A [BehaviorSet] line read as zoo.exe's parser 0x437d9b reads it

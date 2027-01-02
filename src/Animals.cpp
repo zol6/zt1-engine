@@ -5400,9 +5400,12 @@ void Animals::healthTick(Member &m) {
         return;
       this->notices.push_back({this->unitText(m, sid), 2, m.id}); // (ill: urgent)
     };
+    // Only filter an otherwise successful illness roll. This preserves
+    // fractional risks for low-chance species and leaves starvation alone.
+    auto susceptible = [&] { return !illnessPrevention || pct(rng) >= illnessPrevention; };
     if (othersSick) {
       m.pending += t.otherSickChange;
-      if (!m.sick && pct(this->rng) < t.sickChance && pct(this->rng) < 4) {
+      if (!m.sick && pct(this->rng) < t.sickChance && pct(this->rng) < 4 && susceptible()) {
         m.sick = true;
         m.health = static_cast<float>(t.minHits);
         if (!t.onlyUnderwater)
@@ -5410,7 +5413,7 @@ void Animals::healthTick(Member &m) {
         say(15001); // "%s has caught an illness from another animal."
         ZT_STEP("0x4389aa", "Caught an illness from another", {"sick", 0, 1}, {"health", m.health});
       }
-    } else if (!m.sick && pct(this->rng) < t.sickRandomChance && pct(this->rng) < 1) {
+    } else if (!m.sick && pct(this->rng) < t.sickRandomChance && pct(this->rng) < 1 && susceptible()) {
       m.sick = true;
       m.health = static_cast<float>(t.minHits);
       if (!t.onlyUnderwater)

@@ -94,6 +94,10 @@ class Research {
 public:
   static Research &get();
   static constexpr int secretsId = 59000;
+  static constexpr int antibiotics = 23330, advancedVet = 59101, vaccination = 59102;
+  static int prevention(int id) {
+    return id == antibiotics ? 50 : id == advancedVet ? 75 : id == vaccination ? 90 : 0;
+  }
   void configureSecrets(bool freeform);
 
   // Reads research.cfg and its files once (later calls do nothing)

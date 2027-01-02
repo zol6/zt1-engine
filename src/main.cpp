@@ -4307,6 +4307,11 @@ static int researchChange(int field, int value, int mode) {
 static void applyResearch(const ResearchProgram &p) {
   if (!g_world)
     return;
+  if (int protection = Research::prevention(p.nameId)) {
+    auto &active = g_world->getAnimals().illnessPrevention;
+    active = std::max(active, protection);
+    return;
+  }
   if (p.effect == 0) {
     if (const CatalogItem *item = ItemCatalog::get().findName(p.target))
       if (ItemCatalog::get().setAvailable(*item, true) && g_hud)
@@ -4371,6 +4376,7 @@ static void applyResearch(const ResearchProgram &p) {
 static void resetResearchEffects() {
   if (!g_world)
     return;
+  g_world->getAnimals().illnessPrevention = 0;
   struct StaffBase { int slowRate, tourBonus, cleanTrashRadius, fixFenceModifier; };
   struct AnimalBase { int keeperArrivesChange, reproductionChance, sickChance, timeDeath, numberMax, foodUnitValue; };
   static std::vector<StaffBase> staffBase;
@@ -9230,6 +9236,51 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     SDL_Log("[ViewSave] after one check: cash %.0f", g_sim.cash());
     for (const ZooSim::Month &m : g_sim.history())
       SDL_Log("[ViewSave] month %d/%d donations %.0f total %.0f", m.month + 1, m.year, m.lines[ZooSim::Donations], m.total());
+    if (std::getenv("ZT_PREVENTION_CHECK")) {
+      std::ofstream out(outDir+"/prevention.txt");
+      auto &research=Research::get();
+      auto &animals=world->getAnimals();
+      int sick=0;
+      for(const auto &m:animals.members()) sick+=m.sick;
+      out<<"animals "<<animals.members().size()<<" sick "<<sick<<" protection "<<animals.illnessPrevention<<std::endl;
+      if(animals.illnessPrevention!=50) return 71;
+      int branch=-1;
+      for(auto &b:research.branches()) {
+        ++branch;
+        for(size_t i=0;i<b.categories.size();++i) {
+          auto &c=b.categories[i];
+          if(std::none_of(c.programs.begin(),c.programs.end(),[](const auto &p){return p.nameId==Research::advancedVet;})) continue;
+          out<<b.name<<" / "<<c.name<<" enabled "<<b.enabled[i]<<" funding "<<b.fundingLevel<<std::endl;
+          b.enabled.assign(b.categories.size(),false);
+          b.enabled[i]=true;
+          b.fundingLevel=b.fundingLimit();
+          research.pick(b);
+          for(int id:{Research::advancedVet,Research::vaccination}) {
+            auto *p=research.current(b);
+            if(!p || p->nameId!=id) return 72;
+            float before=p->progress;
+            research.advance(6,[](int,double){return false;});
+            if(p->progress!=before) return 73;
+            double paid=0;
+            for(int step=0;step<5000 && !p->done;++step) {
+              auto tick=research.advance(3,[&](int k,double cost){
+                if(k!=branch) return false;
+                paid+=cost;
+                return true;
+              });
+              for(auto *done:tick.completed) applyResearch(*done);
+            }
+            out<<p->name<<" paid "<<paid<<" prevention "<<animals.illnessPrevention<<std::endl;
+            if(!p->done || paid<=0 || animals.illnessPrevention!=Research::prevention(id)) return 74;
+          }
+          const auto file=outDir+"/completed.zoo";
+          if(!gameSave(file) || !gameLoad(rm,file) || g_world->getAnimals().illnessPrevention!=90) return 75;
+          out<<"reload 90 PASS"<<std::endl;
+          return 0;
+        }
+      }
+      return 76;
+    }
     if (std::getenv("ZT_KEEPER_DROP_CHECK")) {
       auto &staff=world->getStaff();
       auto &map=world->getMap();
@@ -17275,6 +17326,8 @@ int main(int argc, char *argv[]) {
           size_t at = m.find("%r");
           if (at != std::string::npos)
             m.replace(at, 2, p->name);
+          if (int reduced = Research::prevention(p->nameId))
+            m += " Illness risk reduced by " + std::to_string(reduced) + "%.";
           g_hud->postMessage(m, 1);
         }
         for (const std::string &b : rt.finishedBranches) {

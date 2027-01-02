@@ -9230,6 +9230,44 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
     SDL_Log("[ViewSave] after one check: cash %.0f", g_sim.cash());
     for (const ZooSim::Month &m : g_sim.history())
       SDL_Log("[ViewSave] month %d/%d donations %.0f total %.0f", m.month + 1, m.year, m.lines[ZooSim::Donations], m.total());
+    if (std::getenv("ZT_KEEPER_DROP_CHECK")) {
+      auto &staff=world->getStaff();
+      auto &map=world->getMap();
+      auto &fences=world->getFences();
+      std::ofstream out(outDir+"/drop.txt");
+      int type=-1, id=-1;
+      for(int i=0;i<int(staff.types().size());++i)
+        if(staff.types()[i].kind==Staff::Kind::Keeper) { type=i; break; }
+      if(type<0) return 1;
+      std::vector<int> expected;
+      for(const auto &ex:fences.exhibits()) {
+        if(!ex.named || ex.pocket || !ex.forKeeper()) continue;
+        for(auto [x,y]:ex.tiles) {
+          if(staff.canPlaceType(type,x+.5f,y+.5f,map,fences)!=Fences::Fit::Ok) continue;
+          if(id<0) id=staff.hire(type,x+.5f,y+.5f,map,fences);
+          else staff.moveTo(id,x+.5f,y+.5f);
+          if(id<0) continue;
+          expected.push_back(ex.id);
+          for(int i=0;i<2;++i) {
+            staff.placedByPlayer(id,map,fences);
+            if(staff.member(id)->exhibits!=expected) return 2;
+          }
+          out<<ex.name<<" assignments "<<expected.size()<<std::endl;
+          break;
+        }
+        if(expected.size()==2) break;
+      }
+      if(expected.size()!=2) return 3;
+      for(int y=0;y<map.getHeight();++y) for(int x=0;x<map.getWidth();++x) {
+        if(fences.exhibitAt(x,y)>=0 || staff.canPlaceType(type,x+.5f,y+.5f,map,fences)!=Fences::Fit::Ok) continue;
+        staff.moveTo(id,x+.5f,y+.5f);
+        staff.placedByPlayer(id,map,fences);
+        if(staff.member(id)->exhibits!=expected) return 4;
+        out<<"Outside unchanged. PASS"<<std::endl;
+        return 0;
+      }
+      return 5;
+    }
     if (std::getenv("ZT_MESSAGE_FILTER_CHECK")) {
       std::ofstream report(outDir+"/filters.txt");
       if (world->getAnimals().members().empty()) return 1;

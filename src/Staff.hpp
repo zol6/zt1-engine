@@ -363,6 +363,7 @@ public:
   // Picked up (Move Staff Member) and put down again
   void moveTo(int id, float x, float y);
   // A staff member just put down (hired, or set down again): a keeper inside an exhibit begins its duties there
+  void placedByPlayer(int id, const WorldMap &map, Fences &fences);
   void placed(int id, const WorldMap &map, Fences &fences);
 
   void update(float seconds, const WorldMap &map, Fences &fences);

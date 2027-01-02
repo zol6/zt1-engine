@@ -3661,6 +3661,22 @@ int Staff::hire(int type, float x, float y, const WorldMap &map, const Fences &f
 // its lists of tiles with no way; a keeper's 0x4e76bb, with the habitat it stands in an exhibit - +0x2c clear -
 // and no keeper at its duties there (+0x132) or fewer than two (+0xf0), takes Task6e_DutiesInHabitat at
 // priority 0: the keeper begins its duties there). ours: the visit begun just inside the exhibit, by its gate
+void Staff::placedByPlayer(int id, const WorldMap &map, Fences &fences) {
+  // Only an explicit hire or hand drop changes the roster. Moving an
+  // entire exhibit also calls placed(), but must preserve its assignments.
+  auto *m = member(id);
+  if (m && m->type >= 0 && m->type < int(typeList.size()) && typeList[m->type].kind == Kind::Keeper) {
+    const auto *e = fences.exhibit(fences.exhibitAt(int(std::floor(m->x)), int(std::floor(m->y))));
+    if (e && e->named && !e->tank && !e->pocket && e->tiles.size() >= 2 &&
+        (e->animalCount() == 0 || e->forKeeper())) {
+      if (std::find(m->exhibits.begin(), m->exhibits.end(), e->id) == m->exhibits.end())
+        m->exhibits.push_back(e->id);
+      m->workCheck = 0;
+    }
+  }
+  placed(id, map, fences);
+}
+
 void Staff::placed(int id, const WorldMap &map, Fences &fences) {
   Member *m = member(id);
   if (!m || m->type < 0 || m->type >= static_cast<int>(this->typeList.size()))

@@ -5229,7 +5229,7 @@ World::ToolResult World::mouseDown(int x, int y) {
       this->staff.moveTo(id, -1000, -1000); // (not in its own way)
       if (this->staff.canPlaceType(m->type, mx, my, this->worldMap, this->fences) == Fences::Fit::Ok) {
         this->staff.moveTo(id, mx, my);
-        this->staff.placed(id, this->worldMap, this->fences);
+        this->staff.placedByPlayer(id, this->worldMap, this->fences);
         r.staff = id; // (its panel open again: zoo.exe 0x4d923c -> 0x5b0f93)
       } else {
         this->staff.carried = id; // can't go there: still held
@@ -5445,7 +5445,7 @@ World::ToolResult World::mouseDown(int x, int y) {
             {"x", wx}, {"y", wy});
     Sound::get().play(id >= 0 ? "sounds/place" : "sounds/noplace");
     if (id >= 0) {
-      this->staff.placed(id, this->worldMap, this->fences);
+      this->staff.placedByPlayer(id, this->worldMap, this->fences);
       r.wage = this->staff.types()[this->staffTool].salary;
       r.staff = id;
       UndoStep u{UndoStep::Kind::Staff};

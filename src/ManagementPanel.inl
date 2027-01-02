@@ -3,20 +3,37 @@ struct Row {
   int id;
   std::string name;
   int values[4];
+  std::string animal;
 };
 struct Panel {
-  SDL_Rect icon{4,59,43,43}, menu{52,55,216,237}, table{};
+  SDL_Rect icon{4,59,43,43}, menu{52,55,216,29+34*Count+4}, table{};
   SDL_Point mouse{-1,-1}, drag{};
   int first=0, sort=0, width=0, height=0, frames=0, fps=0;
   bool descending=false, dragging=false, placed=false;
   Uint64 updated=0, sample=0;
   std::vector<Row> rows;
+  int emptyCount=0, singleCount=0;
 
   void refresh(World &w) {
     rows.clear();
+    emptyCount=singleCount=0;
     auto &items=w.getItems();
     for(const auto &e:w.getFences().exhibits()) {
       if(!e.named || e.pocket) continue;
+      if(state.enabled[Population]) {
+        auto &animals=w.getAnimals();
+        int count=animals.countIn(e.id);
+        if(count>1) continue;
+        Row row{e.id,e.name,{count},{}};
+        if(count==0) ++emptyCount;
+        else {
+          ++singleCount;
+          for(const auto &m:animals.members())
+            if(m.exhibit==e.id && m.id!=animals.carried) { row.animal=m.name; break; }
+        }
+        rows.push_back(row);
+        continue;
+      }
       int assigned=0;
       for(const auto &m:w.getStaff().members()) {
         auto kind=w.getStaff().types()[m.type].kind;
@@ -27,7 +44,8 @@ struct Panel {
                          int(items.ofKind(ZooItems::Kind::Dung,e.id).size()),assigned}});
     }
     std::stable_sort(rows.begin(),rows.end(),[&](const Row &a,const Row &b){
-      if(sort==0) return descending ? a.name>b.name : a.name<b.name;
+      if(state.enabled[Population] && a.values[0]!=b.values[0]) return a.values[0]<b.values[0];
+      if(state.enabled[Population] || sort==0) return descending ? a.name>b.name : a.name<b.name;
       return descending ? a.values[sort-1]>b.values[sort-1] : a.values[sort-1]<b.values[sort-1];
     });
     first=std::clamp(first,0,std::max(0,int(rows.size())-10));
@@ -63,20 +81,25 @@ struct Panel {
       if(click && p.y<menu.y+27 && p.x>=menu.x+menu.w-28) s.open=false;
       else if(click && p.y>=menu.y+29 && row<Count) {
         s.enabled[row]=!s.enabled[row];
-        if(row==Overview && s.enabled[row]) refresh(*g_world);
+        if((row==Overview || row==Population) && s.enabled[row]) {
+          s.enabled[row==Overview?Population:Overview]=false;
+          first=0;
+          refresh(*g_world);
+        }
         if(row==Move) s.target=-1;
       }
       return true;
     }
-    if(s.enabled[Overview] && SDL_PointInRect(&p,&table)) {
+    if((s.enabled[Overview] || s.enabled[Population]) && SDL_PointInRect(&p,&table)) {
       int x=p.x-table.x,y=p.y-table.y;
       if(in.event==InputEvent::SCROLL_DOWN || in.event==InputEvent::SCROLL_UP)
         first=std::clamp(first+(in.event==InputEvent::SCROLL_DOWN?1:-1),0,std::max(0,int(rows.size())-10));
       if(!click) return true;
       if(y<26) {
-        if(x>table.w-29) s.enabled[Overview]=false;
+        if(x>table.w-29) s.enabled[Overview]=s.enabled[Population]=false;
         else { dragging=true; drag={x,y}; }
       } else if(y<48) {
+        if(s.enabled[Population]) return true;
         for(int i=0;i<5;i++) if(x>=cols[i] && x<cols[i+1]) {
           descending=sort==i?!descending:i!=0;
           sort=i; first=0; refresh(*g_world); break;
@@ -165,24 +188,35 @@ struct Panel {
       box({x,y,268,24},dark);
       text(x+9,y+12,250,s.selected<0?"Move Staff: select a worker":"Right-click a destination",gold);
     }
-    if(s.enabled[Overview]) {
+    if(s.enabled[Overview] || s.enabled[Population]) {
+      const bool pop=s.enabled[Population];
       if(now-updated>=500) refresh(*g_world);
       int n=std::min(10,int(rows.size())-first);
       table.w=378;table.h=72+n*20;
       position(placed?table.x:width-390,placed?table.y:43);placed=true;
       int x=table.x,y=table.y;
       box(table,green);
-      text(x+10,y+13,300,"Exhibit Overview",gold);
+      text(x+10,y+13,340,pop?"Empty: "+std::to_string(emptyCount)+"     One animal: "+std::to_string(singleCount):"Exhibit Overview",gold);
       text(x+table.w-19,y+13,15,"X",gold);
       fill({x+6,y+26,366,22},{199,178,107,255});
       const char *names[]={"Exhibit","Animals","Food","Dung","Keepers"};
-      for(int i=0;i<5;i++)
+      if(pop) {
+        text(x+10,y+37,127,"Exhibit",ink);
+        text(x+145,y+37,80,"Population",ink);
+        text(x+230,y+37,136,"Animal",ink);
+      } else for(int i=0;i<5;i++)
         text(x+cols[i]+3,y+37,cols[i+1]-cols[i]-6,std::string(names[i])+(sort==i?(descending?" -":" +"):""),ink);
       for(int j=0;j<n;j++) {
         const auto &row=rows[first+j];
         SDL_Rect b{x+6,y+48+j*20,366,20};
         fill(b,SDL_PointInRect(&mouse,&b)?gold:j%2?SDL_Color{232,217,161,255}:cream);
         text(x+10,b.y+10,127,row.name,ink);
+        if(pop) {
+          text(x+145,b.y+10,80,row.values[0]?"1 animal":"Empty",
+               row.values[0]?SDL_Color{123,74,8,255}:SDL_Color{164,37,23,255});
+          text(x+230,b.y+10,136,row.animal,ink);
+          continue;
+        }
         for(int i=0;i<4;i++) {
           int v=row.values[i];
           bool alert=(i==2 && v>=5) || ((i==1 || i==3) && !v && row.values[0]);
@@ -190,7 +224,7 @@ struct Panel {
         }
       }
       text(x+10,y+table.h-12,350,n?std::to_string(first+1)+"-"+std::to_string(first+n)+" / "+
-        std::to_string(rows.size())+"    Click row to locate    |    Wheel to scroll":"No exhibits",cream);
+        std::to_string(rows.size())+"    Click row to locate    |    Wheel to scroll":pop?"No empty or single-animal exhibits":"No exhibits",cream);
     }
     // Round toolbar medallion and stacked isometric layers.
     for(int k=-21;k<=21;k++) {
@@ -216,7 +250,7 @@ struct Panel {
     if(!s.open) return;
     box(menu,green);
     text(64,69,166,"Zoo Management",gold); text(248,69,16,"X",gold);
-    const char *titles[]={"Exhibit Overview","Staff Routes","Move Staff","Entrance Access","Fence Condition","Show FPS"};
+    const char *titles[]={"Exhibit Overview","Staff Routes","Move Staff","Entrance Access","Fence Condition","Show FPS","Empty & Single Exhibits"};
     for(int i=0;i<Count;i++) {
       SDL_Rect b{58,84+34*i,204,31};
       box(b,SDL_PointInRect(&mouse,&b)?rim:dark);

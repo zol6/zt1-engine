@@ -9389,7 +9389,41 @@ static int runPanelShots(SDL_Renderer *renderer, ResourceManager *rm,
       for(int i=0;i<6;i++) click(97,99+i*34);
       auto &p=Management::panel;
       report<<"open "<<Management::state.open<<" exhibits "<<p.rows.size()<<std::endl;
-      for(bool on:Management::state.enabled) if(!on) return 42;
+      for(int i=0;i<Management::Population;++i) if(!Management::state.enabled[i]) return 42;
+      if(std::getenv("ZT_POPULATION_CHECK")) {
+        using namespace Management;
+        if(p.rows.size()<2) return 51;
+        const int empty=p.rows[0].id, single=p.rows[1].id;
+        auto &animals=world->getAnimals();
+        std::string kept;
+        std::map<int,int> original;
+        for(const auto &a:animals.members()) {
+          if(a.exhibit!=empty && a.exhibit!=single) continue;
+          if(a.exhibit==single && kept.empty()) { kept=a.name; continue; }
+          original[a.id]=a.exhibit;
+          animals.member(a.id)->exhibit=-1;
+        }
+        click(97,99+Population*34);
+        if(!state.enabled[Population] || state.enabled[Overview]) return 52;
+        capture("population");
+        bool zero=false, one=false;
+        for(const auto &row:p.rows) {
+          if(row.values[0]>1) return 53;
+          if(row.id==empty && !row.values[0]) zero=true;
+          if(row.id==single && row.values[0]==1 && row.animal==kept) one=true;
+        }
+        report<<"empty "<<p.emptyCount<<" single "<<p.singleCount<<" animal "<<kept<<std::endl;
+        if(!zero || !one) return 54;
+        click(p.table.x+45,p.table.y+58);
+        for(auto [id,ex]:original) animals.member(id)->exhibit=ex;
+        p.refresh(*world);
+        report<<"restored rows "<<p.rows.size()<<std::endl;
+        if(!p.rows.empty()) return 55;
+        click(97,99);
+        if(!state.enabled[Overview] || state.enabled[Population] || p.rows.size()<2) return 56;
+        report<<"PASS"<<std::endl;
+        return 0;
+      }
       const auto start=SDL_GetTicks();
       while(SDL_GetTicks()-start<550) {
         world->draw(renderer);

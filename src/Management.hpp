@@ -2,7 +2,7 @@
 #include <SDL3/SDL.h>
 
 namespace Management {
-enum Layer { Overview, Routes, Move, Doors, Condition, FPS, Count };
+enum Layer { Overview, Routes, Move, Doors, Condition, FPS, Population, Count };
 struct State {
   bool open = false, enabled[Count]{};
   int target = -1, gx = 0, gy = 0, selected = -1;

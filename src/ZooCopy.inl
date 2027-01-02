@@ -18,6 +18,7 @@ struct ZooCopy {
   struct Wall { Edge edge; int type,facing; bool gate; };
   struct Stamp {
     int width=0,height=0,base=0;
+    int skipped=0, skippedWalls=0;
     bool land=false,exhibit=false;
     std::vector<Cell> cells;
     std::vector<Thing> things;
@@ -686,6 +687,7 @@ struct ZooCopy {
     if(mode==Paste) {
       line="Paste  "+std::to_string(clip.width)+" x "+std::to_string(clip.height)+"   |   Q/E rotate   |   Right-click cancels   |   ";
       if(cutting) line="Move  "+std::to_string(clip.width)+" x "+std::to_string(clip.height)+"   |   X "+std::to_string(ox-fromX)+"   Y "+std::to_string(oy-fromY)+"   |   ";
+      if(clip.skipped) line+="Skipped "+std::to_string(clip.skipped)+(clip.skippedWalls?" (fence gaps!) | ":" | ");
       if(!onMap) line+="Move over the map";
       else if(valid) {line+=cutting?(!extraPath.empty()?"Click to include gold path strip":"Click to move (no Undo)  |  Right-click cancels"):"$"+std::to_string(cost);c={152,255,153,255};}
       else {line+=reason;c={255,161,126,255};}

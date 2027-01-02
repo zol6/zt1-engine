@@ -1,3 +1,58 @@
+    if(std::getenv("ZT_PLAN_OPTIONS")) {
+      std::ofstream out(outDir+"/stats.txt");
+      auto &cat=ItemCatalog::get();
+      auto before=cat.forcedState();
+      auto &tool=copyTool;
+      tool.openLibrary();
+      capture("options_off");
+      auto option=[&](int x) {
+        tool.mouse={tool.bpBox.x+x,tool.bpBox.y+357};
+        Input in{};
+        in.event=InputEvent::LEFT_CLICK;
+        tool.planInput(in,true);
+      };
+      auto read=[&](std::string name) {
+        bool ok=tool.readPlan(*world,outDir+"/"+name+".ztbp");
+        out<<name<<" "<<ok<<" "<<tool.reason<<std::endl;
+        return ok;
+      };
+      if(read("ele") || read("gir")) return 1;
+      option(50);
+      if(!tool.ignoreResearch || tool.skipMissing || read("missing")) return 2;
+      option(220);
+      capture("options_on");
+      if(!tool.skipMissing || !read("missing") || tool.clip.skipped!=1 || tool.clip.things.size()!=23) return 3;
+      option(50);
+      if(read("ele")) return 4;
+      option(50);
+      option(220);
+      for(std::string name:{"ele","gir"}) {
+        if(!read(name) || tool.clip.skipped || tool.clip.things.size()!=(name=="ele"?24:75)) return 5;
+        int locked=0;
+        for(auto &o:tool.clip.things) {
+          auto *item=cat.find(o.file);
+          if(!item || o.cost!=item->cost) return 6;
+          if(!cat.isAvailable(*item)) ++locked;
+        }
+        if(locked!=(name=="ele"?3:1)) return 7;
+        auto &map=world->getMap();
+        bool placed=false;
+        for(int y=1;y<map.getHeight() && !placed;y++) for(int x=1;x<map.getWidth();x++) {
+          if(!tool.place(*world,x,y,1e9,false)) continue;
+          int price=tool.cost;
+          if(price<=0 || tool.place(*world,x,y,price-1,false) || !tool.place(*world,x,y,price,true)) return 8;
+          out<<"placed "<<name<<" price "<<price<<" locked "<<locked<<std::endl;
+          if(world->undo().construction!=price) return 9;
+          placed=true;
+          break;
+        }
+        if(!placed) return 10;
+      }
+      option(50);
+      if(read("gir") || before!=cat.forcedState()) return 11;
+      out<<"PASS"<<std::endl;
+      return 0;
+    }
     if(std::getenv("ZT_BLUEPRINT_CHECKS")) {
       std::ofstream log(outDir+"/blueprints.txt");
       int failures=0;

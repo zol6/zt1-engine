@@ -3,7 +3,7 @@
     cutButton={tall?8:31,tall?281:246,button.w,button.h};
     pasteButton={tall?8:60,tall?316:246,button.w,button.h};
     bpButton={tall?8:89,tall?351:246,button.w,button.h};
-    bpBox={tall?49:119,std::max(5,std::min(245,area.h-400)),332,349};
+    bpBox={tall?49:119,std::max(5,std::min(245,area.h-400)),332,380};
     buttons=!g_hud->isOverPanel(button.x+14,button.y+14) &&
             !g_hud->isOverPanel(bpButton.x+14,bpButton.y+14);
     auto tile=[&](SDL_Rect b,bool active) {
@@ -22,8 +22,8 @@
     }
     auto drawLibrary=[&]() {
       int x=bpBox.x,y=bpBox.y;
-      fill(bpBox,dark);fill({x+1,y+1,330,347},{138,152,91,255});
-      fill({x+3,y+3,326,343},green);
+      fill(bpBox,dark);fill({x+1,y+1,330,378},{138,152,91,255});
+      fill({x+3,y+3,326,374},green);
       text(x+13,y+17,265,"Blueprint Library",gold);text(x+311,y+17,14,"X",gold);
       bar(x+8,y+33,155,"New selection",cream);
       bar(x+168,y+33,155,"Save clipboard",clip.empty()?SDL_Color{155,161,135,255}:gold);
@@ -51,6 +51,16 @@
         text(x+18,y+215,295,"Save clipboard keeps your current copy",cream);
         text(x+18,y+234,295,"for use in other zoos.",cream);
       }
+      auto option=[&](int left,bool on,const char *label) {
+        SDL_Rect box{left,y+343,155,28};
+        fill(box,SDL_PointInRect(&mouse,&box)?dark:green);
+        fill({left+3,y+349,16,16},on?gold:cream);
+        fill({left+5,y+351,12,12},dark);
+        if(on) text(left+7,y+357,10,"X",gold);
+        text(left+24,y+357,130,label,on?gold:cream);
+      };
+      option(x+8,ignoreResearch,"Ignore Research");
+      option(x+168,skipMissing,"Skip Missing Items");
       bar(x+9,y+314,58,"Prev",cream);
       text(x+129,y+327,104,std::to_string(page+1)+" / "+std::to_string(std::max(1,(int(plans.size())+5)/6)),cream);
       bar(x+264,y+314,58,"Next",cream);

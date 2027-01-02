@@ -8,6 +8,19 @@
   };
   SDL_Rect bpButton{},bpBox{};
   bool library=false,selectPlan=false;
+  bool ignoreResearch=false,skipMissing=false;
+  // Only bypass an unfinished unlock in this zoo's research tree.
+  // Never change catalogue availability or override scenario bans.
+  bool planAvailable(const CatalogItem &item) const {
+    auto &cat=ItemCatalog::get();
+    if(cat.isAvailable(item)) return true;
+    if(!ignoreResearch || item.unlockMonth>=0 || cat.forcedState().count(item.file)) return false;
+    for(const auto &branch:Research::get().branches())
+      for(const auto &category:branch.categories)
+        for(const auto &program:category.programs)
+          if(program.effect==0 && program.target==item.nameId && !program.done) return true;
+    return false;
+  }
   int page=0;
   static constexpr int pageSize=6;
   std::vector<PlanInfo> plans;
@@ -181,8 +194,15 @@
       if(!(in>>std::quoted(c.path))) return false;
       if(!c.path.empty()) {
         auto *item=cat.find("paths/"+c.path+".ai");
-        if(!item || !cat.isAvailable(*item)) return fail("Path unavailable in this zoo");
-        c.price=item->cost;
+        if(!item) {
+          if(!skipMissing) return fail("Missing path: "+c.path);
+          ++next.skipped;
+          c.path.clear();
+          if(!next.land) continue;
+        } else {
+          if(!planAvailable(*item)) return fail("Locked path: "+item->name);
+          c.price=item->cost;
+        }
       }
       next.cells.push_back(std::move(c));
     }
@@ -193,17 +213,22 @@
          o.x<0 || o.y<0 || o.x>=p.width || o.y>=p.height || o.facing<0 || o.facing>7 ||
          parts<0 || parts>128 || o.file.rfind("scenery/",0)!=0) return false;
       const auto *item=cat.find(o.file);
-      if(!item || item->members.count("zoogate") || w.fences.isZooGate(item->type) || !cat.isAvailable(*item))
-        return fail("Missing or locked: "+o.file);
-      o.cost=item->cost;
-      auto [fx,fy]=w.footprintOf(o.file);
-      o.fx=std::max(1,fx); o.fy=std::max(1,fy);
-      if(o.facing&2) std::swap(o.fx,o.fy);
       for(int k=0;k<parts;k++) {
         int v;
         if(!(in>>v) || v < -1 || v>255) return false;
         o.colours.push_back(v);
       }
+      if(!item) {
+        if(!skipMissing) return fail("Missing: "+o.file);
+        ++next.skipped;
+        continue;
+      }
+      if(item->members.count("zoogate") || w.fences.isZooGate(item->type)) return fail("Protected gate");
+      if(!planAvailable(*item)) return fail("Locked: "+item->name);
+      o.cost=item->cost;
+      auto [fx,fy]=w.footprintOf(o.file);
+      o.fx=std::max(1,fx); o.fy=std::max(1,fy);
+      if(o.facing&2) std::swap(o.fx,o.fy);
       next.things.push_back(std::move(o));
     }
     std::set<Edge> edges;
@@ -215,14 +240,20 @@
          e.x<0 || e.y<0 || e.x>p.width-int(e.alongX) || e.y>p.height-int(!e.alongX) ||
          a.facing<0 || a.facing>7 || !edges.insert(e).second) return false;
       a.type=w.fences.typeIndex(key);
-      if(a.type<0) return fail("Missing fence: "+key);
+      if(a.type<0) {
+        if(!skipMissing) return fail("Missing fence: "+key);
+        ++next.skipped;
+        ++next.skippedWalls;
+        continue;
+      }
       const auto &type=w.fences.types()[a.type];
       const auto *item=cat.find(type.file);
-      if(type.zooWall || type.tank || (item && !cat.isAvailable(*item))) return fail("Fence unavailable: "+key);
+      if(type.zooWall || type.tank || (item && !planAvailable(*item))) return fail("Fence unavailable: "+key);
       next.walls.push_back(a);
     }
     std::string end;
     if(!(in>>end) || end!="END") return false;
+    if(next.empty()) return fail("No usable items in this blueprint");
     next.anchorSingleFence();
     clip=std::move(next);turn=0;recheckAt=0;valid=false;reason.clear();
     return true;
@@ -277,7 +308,10 @@
       } else if(!canStart(*g_world)) g_hud->showMessage("Finish the current tool first.");
       else if(readPlan(*g_world,p.file)) {library=false;start(true);}
       else g_hud->showMessage(reason);
-    } else if(y>=313) {
+    } else if(y>=343 && y<371) {
+      if(x>=8 && x<163) ignoreResearch=!ignoreResearch;
+      if(x>=168 && x<323) skipMissing=!skipMissing;
+    } else if(y>=313 && y<341) {
       if(x<72) page=std::max(0,page-1);
       if(x>bpBox.w-72) page=std::min(last,page+1);
     }
